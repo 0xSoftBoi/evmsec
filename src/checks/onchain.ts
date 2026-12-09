@@ -108,6 +108,11 @@ export interface SafeComposition {
   /** EIP-55 enabled modules, paginated via getModulesPaginated. */
   modules: string[];
   modulesStatus: "complete" | "unavailable" | "truncated";
+  /** Zero address means no guard; null means the read failed. */
+  guard: string | null;
+  /** Zero address means no fallback handler; null means the read failed. */
+  fallbackHandler: string | null;
+  extensionsStatus: "complete" | "partial";
 }
 
 const SENTINEL = "0x0000000000000000000000000000000000000001";
@@ -120,6 +125,8 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
         "function getThreshold() view returns (uint256)",
         "function getOwners() view returns (address[])",
         "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+        "function getGuard() view returns (address)",
+        "function getFallbackHandler() view returns (address)",
       ],
       provider,
     );
@@ -148,11 +155,20 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
     } catch {
       modulesStatus = "unavailable";
     }
+    const [guardResult, fallbackResult] = await Promise.allSettled([
+      withRetry(() => safe.getGuard(), { label: "getGuard" }),
+      withRetry(() => safe.getFallbackHandler(), { label: "getFallbackHandler" }),
+    ]);
+    const guard = guardResult.status === "fulfilled" ? getAddress(String(guardResult.value)) : null;
+    const fallbackHandler = fallbackResult.status === "fulfilled" ? getAddress(String(fallbackResult.value)) : null;
     return {
       threshold: Number(threshold),
       owners: (owners as string[]).map((o) => getAddress(o)),
       modules,
       modulesStatus,
+      guard,
+      fallbackHandler,
+      extensionsStatus: guard !== null && fallbackHandler !== null ? "complete" : "partial",
     };
   } catch {
     return null;
@@ -196,7 +212,7 @@ export async function captureAuthoritySnapshot(
 
   const safe = await readSafeComposition(provider, addr);
   if (safe) {
-    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules, modulesStatus: safe.modulesStatus };
+    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules, modulesStatus: safe.modulesStatus, guard: safe.guard, fallbackHandler: safe.fallbackHandler, extensionsStatus: safe.extensionsStatus };
   }
   const delaySec = await probeTimelock(provider, addr);
   if (delaySec !== null) {
