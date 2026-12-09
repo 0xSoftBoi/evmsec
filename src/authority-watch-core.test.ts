@@ -77,20 +77,26 @@ test("diffSnapshots: owner added / removed / threshold / module changes all fire
   const moduleAdded = diffSnapshots(SAFE_A, snap({ modules: ["0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"] }));
   assert.equal(moduleAdded[0].field, "modules");
 
-  const guardChanged = diffSnapshots(
-    SAFE_A,
-    snap({ guard: "0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE" }),
+  const guardChanged = diffSnapshots(SAFE_A, snap({ guard: "0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE" }));
+  assert.deepEqual(
+    guardChanged.map((d) => d.field),
+    ["guard"],
   );
-  assert.deepEqual(guardChanged.map((d) => d.field), ["guard"]);
 
   const fallbackChanged = diffSnapshots(
     SAFE_A,
     snap({ fallbackHandler: "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" }),
   );
-  assert.deepEqual(fallbackChanged.map((d) => d.field), ["fallbackHandler"]);
+  assert.deepEqual(
+    fallbackChanged.map((d) => d.field),
+    ["fallbackHandler"],
+  );
 
   const extensionsUnknown = diffSnapshots(SAFE_A, snap({ extensionsStatus: "partial" }));
-  assert.deepEqual(extensionsUnknown.map((d) => d.field), ["extensionsStatus"]);
+  assert.deepEqual(
+    extensionsUnknown.map((d) => d.field),
+    ["extensionsStatus"],
+  );
 });
 
 test("diffSnapshots: kind, codehash, delegation, and delay changes fire", () => {
