@@ -29,7 +29,7 @@ const TOOLS = [
   {
     name: "audit_contract",
     description:
-      "Audit a deployed EVM contract's on-chain security posture: source verification, compiler-bug exposure, upgradeability, admin power (who controls it, and is it a single key), mint authority, pause guardian, and freeze/blacklist authority. Returns a structured verdict (overall severity + per-check findings). Use before interacting with an unfamiliar token/contract, or to check the contracts a protocol depends on. Reads live chain state; it is a heuristic, not a full audit.",
+      "Audit a deployed EVM contract's on-chain security posture: source verification, compiler-bug exposure, upgradeability, admin power (who controls it, and is it a single key), mint authority, pause guardian, and freeze/blacklist authority. For an EOA (no code) it reports EIP-7702 delegation safety instead: whether the account delegates execution to a contract and whether that delegate is a known audited implementation. Returns a structured verdict (overall severity + per-check findings). Use before interacting with an unfamiliar token/contract, or to check the contracts a protocol depends on. Reads live chain state; it is a heuristic, not a full audit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -75,11 +75,15 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const provider = getProvider(c);
       const target = requireAddress(address);
       const requestedChecks = (args as { checks?: unknown }).checks;
-      if (requestedChecks !== undefined && (!Array.isArray(requestedChecks) || requestedChecks.some((id) => typeof id !== "string")))
+      if (
+        requestedChecks !== undefined &&
+        (!Array.isArray(requestedChecks) || requestedChecks.some((id) => typeof id !== "string"))
+      )
         throw new Error("checks must be an array of check IDs");
       const validIds = new Set(CONTRACT_CHECKS.map((check) => check.id));
       const unknownIds = ((requestedChecks ?? []) as string[]).filter((id) => !validIds.has(id));
-      if (unknownIds.length) throw new Error("unknown check ID(s): " + unknownIds.join(", ") + "; supported: " + [...validIds].join(", "));
+      if (unknownIds.length)
+        throw new Error("unknown check ID(s): " + unknownIds.join(", ") + "; supported: " + [...validIds].join(", "));
       const selectedChecks = requestedChecks?.length
         ? CONTRACT_CHECKS.filter((check) => (requestedChecks as string[]).includes(check.id))
         : CONTRACT_CHECKS;
@@ -95,8 +99,15 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         return {
           content: [{ type: "text", text }],
           structuredContent: {
-            address: target, chain: c.key, overall: "skip", findings: [],
-            completeness: { requestedChecks: selectedChecks.map((check) => check.id), completedChecks: [], incomplete: false },
+            address: target,
+            chain: c.key,
+            overall: "skip",
+            findings: [],
+            completeness: {
+              requestedChecks: selectedChecks.map((check) => check.id),
+              completedChecks: [],
+              incomplete: false,
+            },
             note: "no code at address (EOA or self-destructed)",
           },
         };
@@ -146,3 +157,81 @@ main().catch((err) => {
   console.error(`evmsec MCP fatal: ${err instanceof Error ? err.message : err}`);
   process.exit(1);
 });
+##[group]Run npm run format:check
+[36;1mnpm run format:check[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> evmsec@0.1.0 format:check
+> prettier --check "src/**/*.ts" "*.{json,md}"
+
+Checking formatting...
+All matched files use Prettier code style!
+##[group]Run npm run lint
+[36;1mnpm run lint[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> evmsec@0.1.0 lint
+> eslint .
+
+##[group]Run npm run typecheck
+[36;1mnpm run typecheck[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> evmsec@0.1.0 typecheck
+> tsc --noEmit
+
+##[group]Run npm run validate:registry
+[36;1mnpm run validate:registry[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> evmsec@0.1.0 validate:registry
+> tsx scripts/validate-registry.mjs
+
+✓ /home/runner/work/evmsec/evmsec/bridges.json: 11 route(s) valid.
+##[group]Run npm run build
+[36;1mnpm run build[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> evmsec@0.1.0 build
+> tsc -p tsconfig.build.json
+
+Post job cleanup.
+Cache hit occurred on the primary key node-cache-Linux-x64-npm-e8b129bcdbd9a81d46b53929f2e8cc69d4b2a1bcff60bac4af2e3c9cbcb1d6b4, not saving cache.
+Post job cleanup.
+[command]/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/6cf27bfc-5ab7-490f-8660-30215fda8ad9' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/evmsec/evmsec
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+includeif.gitdir:/home/runner/work/evmsec/evmsec/.git.path
+includeif.gitdir:/home/runner/work/evmsec/evmsec/.git/worktrees/*.path
+includeif.gitdir:/github/workspace/.git.path
+includeif.gitdir:/github/workspace/.git/worktrees/*.path
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/evmsec/evmsec/.git.path
+/home/runner/work/_temp/git-credentials-9514104d-1de6-476f-86d1-87807fcb2378.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/evmsec/evmsec/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-9514104d\-1de6\-476f\-86d1\-87807fcb2378\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/evmsec/evmsec/.git/worktrees/*.path
+/home/runner/work/_temp/git-credentials-9514104d-1de6-476f-86d1-87807fcb2378.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/evmsec/evmsec/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-9514104d\-1de6\-476f\-86d1\-87807fcb2378\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+/github/runner_temp/git-credentials-9514104d-1de6-476f-86d1-87807fcb2378.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-9514104d\-1de6\-476f\-86d1\-87807fcb2378\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+/github/runner_temp/git-credentials-9514104d-1de6-476f-86d1-87807fcb2378.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-9514104d\-1de6\-476f\-86d1\-87807fcb2378\.config
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Removing credentials config '/home/runner/work/_temp/git-credentials-9514104d-1de6-476f-86d1-87807fcb2378.config'
+Cleaning up orphan processes
