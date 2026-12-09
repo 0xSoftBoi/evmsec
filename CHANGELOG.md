@@ -63,6 +63,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   subscription, so `--watch` is a log-scan loop, not a websocket push —
   the signal is event-driven, the transport is polling.
 
+- **Oracle single-source + deviation check — `oracle-hygiene` extended
+  (research report P1).** Freshness said _when_ the price was last written;
+  this says _who_ wrote it and whether anyone else agrees. The oracle count
+  is read from the aggregator behind the feed proxy (on by default;
+  `--skip-source` opts out): `aggregator()` resolves the implementation,
+  then `getTransmitters()` (OCR2 — the count is the transmitter array's
+  length) or `oracleCount()` (FluxAggregator) is probed directly, because
+  the getters are not part of the `AggregatorV3Interface` the proxy
+  exposes and calling them _through_ the proxy reverts on the live main
+  feeds (`--aggregator <addr>` overrides the resolution). Fewer than
+  `--min-oracles` (default 2) oracles is critical and fails CI — one node
+  setting the price — and a count that cannot be read is elevated, never
+  clean. With `--compare <second-feed>`, the two feeds' answers are
+  normalized to a common decimal scale and a disagreement past
+  `--max-deviation-pct` (default 2%, a starting point, not a universal
+  truth) is critical: the two feeds cannot both be right. A stale,
+  incomplete, or unreadable compare feed makes deviation unknown
+  (`elevated`), not a number. Pure logic in `src/oracle-core.ts`
+  (`classifyOracleSource`, `deviationPct`; unit-tested offline, incl.
+  fake-provider tests for the count reader covering the OCR2 path, the
+  Flux fallback, the `--aggregator` override, and the all-fail unknown).
+  Live-validated 2026-12-09 on mainnet (block 26,594,602): ETH/USD and
+  BTC/USD both read 31 OCR2 transmitters, USDC/USD 16, all exit 0;
+  `--compare` against the same feed reads 0% deviation; `--min-oracles 32`
+  on ETH/USD trips critical with exit 1. Gap: the Flux `oracleCount()`
+  path has no live feed verified — every main feed probed is OCR2, so it
+  follows Chainlink's published `FluxAggregator` interface
+  (`oracleCount() view returns (uint8)`) and is covered by offline tests
+  only. The deviation check was built, not deferred: the plumbing and the
+  threshold math are the same code path as the count check.
+
 - **Drift / baseline track — `authority` extended with guard, native
   balance, block number, role fingerprint, balance-drain tripwire, and
   `--update-baseline`.** Snapshots now record the Safe guard (read via

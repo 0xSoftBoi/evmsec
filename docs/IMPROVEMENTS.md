@@ -50,8 +50,15 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
 - **`oracle-hygiene`** — reads a Chainlink-style `latestRoundData()` and flags
   staleness past the heartbeat, a zero/negative answer, an incomplete or
   carried-over round, and (on L2s, via `--sequencer`) a down/just-restarted
-  sequencer. See `oracle-core.ts`. _Still open:_ single-source detection (needs
-  the aggregator's oracle count) and a deviation check against a second feed.
+  sequencer. ✅ **Single-source detection + deviation check shipped:**
+  the oracle count is resolved via `aggregator()` then `getTransmitters()`
+  (OCR2) or `oracleCount()` (Flux), fewer than `--min-oracles` (default 2)
+  is critical, an unreadable count is unknown (never clean), and
+  `--compare` flags a disagreement past `--max-deviation-pct` (default 2%)
+  against a second feed for the same asset. See `oracle-core.ts`.
+  _Still open:_ live verification of the Flux `oracleCount()` path (every
+  main feed probed is OCR2 — ETH/USD and BTC/USD 31 transmitters, USDC/USD
+  16 — so the Flux branch is covered by offline tests only).
 - **`compiler-bugs`** — extracts the exact solc version from the bytecode's CBOR
   metadata trailer and matches it against the Solidity team's bundled
   `bugs.json` / `bugs_by_version.json` (regenerated with `npm run gen:solc-bugs`).
