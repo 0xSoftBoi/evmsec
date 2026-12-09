@@ -161,6 +161,7 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
 
   const candidates: FillCandidate[] = [];
   let scanned = 0;
+  const failedRanges: string[] = [];
   for (const [lo, hi] of chunkRange(from, head, SCAN_CHUNK)) {
     try {
       const logs = await withRetry(() => token.queryFilter(filter, lo, hi), { label: "fill scan" });
@@ -175,9 +176,17 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
         });
       }
       scanned++;
-    } catch {
-      // node rejected this range (cap/timeout) — skip the chunk, keep scanning
+    } catch (error) {
+      failedRanges.push(`${lo}-${hi}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  if (failedRanges.length > 0) {
+    throw new Error(
+      `fill scan incomplete: ${failedRanges.length} range(s) failed (${failedRanges.slice(0, 5).join("; ")}). ` +
+        `Scanned ${scanned} range(s); refusing to claim that no fill exists or select a potentially non-earliest fill. ` +
+        `Use a reliable archive/indexer RPC or reduce EVMSEC_SCAN_CHUNK.`,
+    );
   }
 
   const match = selectFillTx(target, candidates);
@@ -214,6 +223,7 @@ async function runDiagnose(
   const filter = token.filters.Transfer(null, target.recipient);
 
   const deliveries: Delivery[] = [];
+  const failedRanges: string[] = [];
   for (const [lo, hi] of chunkRange(from, head, SCAN_CHUNK)) {
     try {
       const logs = await withRetry(() => token.queryFilter(filter, lo, hi), { label: "diagnose scan" });
@@ -222,9 +232,16 @@ async function runDiagnose(
         const ts = (await getBlockCached(provider, destChain.key, ev.blockNumber)).timestamp;
         deliveries.push({ value: ev.args.value, ts, tx: ev.transactionHash });
       }
-    } catch {
-      // node rejected this range — skip, continue best-effort
+    } catch (error) {
+      failedRanges.push(`${lo}-${hi}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  if (failedRanges.length > 0) {
+    throw new Error(
+      `diagnosis scan incomplete: ${failedRanges.length} range(s) failed (${failedRanges.slice(0, 5).join("; ")}). ` +
+        `Refusing to classify an incomplete event history. Use a reliable archive/indexer RPC or reduce EVMSEC_SCAN_CHUNK.`,
+    );
   }
 
   const d = diagnose({ amount: target.amount, deadline: order.fillDeadline, toRecipient: deliveries });
@@ -276,16 +293,20 @@ function resolveDestChain(destChainKey: string | undefined, outputs: ExpectedOut
   );
 }
 
-async function tokenDecimals(c: ChainConfig, token: string, cache: Map<string, number>): Promise<number> {
+async function tokenDecimals(c: ChainConfig, token: string, cache: Map<string, number | null>): Promise<number | null> {
   const key = `${c.key}:${token.toLowerCase()}`;
   let d = cache.get(key);
   if (d === undefined) {
     try {
-      d = Number(
-        await withRetry(() => new Contract(token, ERC20_ABI, getProvider(c)).decimals(), { label: "decimals" }),
+      const raw = await withRetry(
+        () => new Contract(token, ERC20_ABI, getProvider(c)).decimals(),
+        { label: "decimals" },
       );
+      const parsed = Number(raw);
+      d = Number.isInteger(parsed) && parsed >= 0 && parsed <= 255 ? parsed : null;
     } catch {
-      d = 18;
+      // Never invent token precision. The raw integer amount remains authoritative.
+      d = null;
     }
     cache.set(key, d);
   }
@@ -299,7 +320,7 @@ interface OutResult {
   native?: boolean;
   check?: ReturnType<typeof matchDelivery>;
   verdict: ReturnType<typeof classify>;
-  dec?: number;
+  dec?: number | null;
 }
 
 function render(
@@ -327,7 +348,8 @@ function render(
   for (const r of results) {
     const mark = r.verdict.status === "settled" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
     const tokenLabel = r.native ? "native" : shortAddr(r.out.token);
-    const fmt = (v: bigint): string => (r.dec !== undefined ? formatUnits(v, r.dec) : v.toString());
+    const fmt = (v: bigint): string =>
+      r.dec !== undefined && r.dec !== null ? formatUnits(v, r.dec) : `${v.toString()} (raw units; decimals unavailable)`;
     console.log(
       `\n  ${mark} output → ${shortAddr(r.out.recipient)}  (${tokenLabel})  [${r.verdict.status.toUpperCase()}]`,
     );
