@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessFinality } from "./finality-core.js";
+import { assessFinality, protocolFinalityPolicy } from "./finality-core.js";
 
 function provider(head: number, finalized: number | null, tagError = false) {
   return {
@@ -55,4 +55,17 @@ test("finality: Polygon checkpoint semantics are not inferred from execution tag
   const result = await assessFinality(provider(120, 110) as never, "polygon", 100, 12);
   assert.equal(result.chainPolicy, "polygon-checkpoint-not-assessed");
   assert.match(result.note, /checkpoint/);
+});
+
+test("protocol policy: Across requires deposit ID and HubPool settlement evidence", () => {
+  const policy = protocolFinalityPolicy("across");
+  assert.equal(policy.messageIdentity, "not-verified-by-current-adapter");
+  assert.match(policy.requiredEvidence, /depositId/);
+  assert.match(policy.requiredEvidence, /HubPool/);
+});
+
+test("protocol policy: CoW is modeled as same-chain order execution", () => {
+  const policy = protocolFinalityPolicy("cow");
+  assert.equal(policy.settlementModel, "same-chain-order");
+  assert.match(policy.requiredEvidence, /order UID/);
 });
