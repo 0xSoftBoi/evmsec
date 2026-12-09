@@ -49,6 +49,9 @@ export const authorityCheck: Check = {
       evidence["safe modules status"] = safeComposition.modulesStatus;
       evidence["enabled safe modules"] =
         safeComposition.modulesStatus === "complete" ? safeComposition.modules.join(", ") || "none" : null;
+      evidence["safe guard"] = safeComposition.guard;
+      evidence["safe fallback handler"] = safeComposition.fallbackHandler;
+      evidence["safe extensions status"] = safeComposition.extensionsStatus;
     }
     if (delaySec !== null) evidence["timelock delay"] = `${delaySec}s`;
 
@@ -62,7 +65,10 @@ export const authorityCheck: Check = {
     // (zero address) is a clean ok.
     const moduleRisk =
       safeComposition !== null &&
-      (safeComposition.modules.length > 0 || safeComposition.modulesStatus !== "complete");
+      (safeComposition.modules.length > 0 ||
+        safeComposition.modulesStatus !== "complete" ||
+        safeComposition.extensionsStatus !== "complete" ||
+        (safeComposition.guard !== null && !/^0x0+$/i.test(safeComposition.guard)));
     const severity: Severity = verdict.fail
       ? "critical"
       : verdict.risk === "elevated" || verdict.kind === "unknown" || moduleRisk
@@ -76,6 +82,12 @@ export const authorityCheck: Check = {
       notes.push(
         "enabled Safe modules are independent execution paths that can bypass the owner threshold; review every module and its permissions.",
       );
+    if (safeComposition?.guard && !/^0x0+$/i.test(safeComposition.guard))
+      notes.push("A Safe guard is configured. Review its source and execution semantics.");
+    if (safeComposition?.fallbackHandler && !/^0x0+$/i.test(safeComposition.fallbackHandler))
+      notes.push("A Safe fallback handler is configured. Review its source and exposed fallback behavior.");
+    if (safeComposition && safeComposition.extensionsStatus !== "complete")
+      notes.push("Safe guard/fallback-handler configuration could not be fully read. Missing values are unknown, not evidence that no extension is configured.");
     if (safeComposition && safeComposition.modulesStatus !== "complete")
       notes.push(
         "Safe module enumeration was not complete. The module list is unknown, not empty; do not treat this authority assessment as complete.",
