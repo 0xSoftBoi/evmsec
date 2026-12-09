@@ -134,7 +134,7 @@ export function protocolFinalityPolicy(protocol: string): ProtocolFinalityPolicy
         settlementModel: "cross-chain-message",
         messageIdentity: "matched-to-origin-deposit-and-destination-fill",
         settlementFinality: "not-assessed",
-        requiredEvidence: "Origin deposit and destination FilledRelay/FilledV3Relay must match originChainId, depositId, output token, recipient, amount, and message hash. HubPool/root-bundle settlement and relayer repayment remain unverified.",
+        requiredEvidence: "Origin deposit and destination FilledRelay/FilledV3Relay must match originChainId, depositId, output token, recipient, amount, and message hash; the fill event emitter must match EVMSEC_ACROSS_SPOKE_POOL_<destinationChainId>. HubPool/root-bundle settlement and relayer repayment remain unverified.",
       };
     case "cow":
       return {
