@@ -107,6 +107,7 @@ export interface SafeComposition {
   owners: string[];
   /** EIP-55 enabled modules, paginated via getModulesPaginated. */
   modules: string[];
+  modulesStatus: "complete" | "unavailable" | "truncated";
 }
 
 const SENTINEL = "0x0000000000000000000000000000000000000001";
@@ -126,25 +127,32 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
       withRetry(() => safe.getThreshold(), { label: "getThreshold" }),
       withRetry(() => safe.getOwners(), { label: "getOwners" }),
     ]);
-    // Paginate modules; a Safe without the method (very old) reads as no modules.
+    // A failed or truncated module read is unknown, never equivalent to zero modules.
     const modules: string[] = [];
+    let modulesStatus: SafeComposition["modulesStatus"] = "unavailable";
     try {
-      let start = SENTINEL;
+      let cursor = SENTINEL;
+      let complete = false;
       for (let i = 0; i < 20; i++) {
-        const [array, next] = (await withRetry(() => safe.getModulesPaginated(start, 10), {
+        const [array, next] = (await withRetry(() => safe.getModulesPaginated(cursor, 10), {
           label: "getModulesPaginated",
         })) as [string[], string];
         for (const m of array) modules.push(getAddress(m));
-        if (getAddress(next) === getAddress(SENTINEL)) break;
-        start = next;
+        if (getAddress(next) === getAddress(SENTINEL)) {
+          complete = true;
+          break;
+        }
+        cursor = next;
       }
+      modulesStatus = complete ? "complete" : "truncated";
     } catch {
-      // no module support — treat as zero modules rather than "not a Safe"
+      modulesStatus = "unavailable";
     }
     return {
       threshold: Number(threshold),
       owners: (owners as string[]).map((o) => getAddress(o)),
       modules,
+      modulesStatus,
     };
   } catch {
     return null;
@@ -188,7 +196,7 @@ export async function captureAuthoritySnapshot(
 
   const safe = await readSafeComposition(provider, addr);
   if (safe) {
-    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules };
+    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules, modulesStatus: safe.modulesStatus };
   }
   const delaySec = await probeTimelock(provider, addr);
   if (delaySec !== null) {
