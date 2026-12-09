@@ -101,7 +101,7 @@ export async function assessFinality(
 function chainPolicyNote(policy: FinalityAssessment["chainPolicy"]): string {
   switch (policy) {
     case "ethereum-consensus-tag":
-      return "The execution-chain finalized tag covers this block. Bridge-message identity is still not verified.";
+      return "The execution-chain finalized tag covers this block. Protocol settlement finality is a separate assessment.";
     case "rollup-execution-tag-only":
       return "The rollup execution-chain finalized tag covers this block; L1 data availability, challenge/proof finality, and bridge-message identity are not assessed.";
     case "polygon-checkpoint-not-assessed":
