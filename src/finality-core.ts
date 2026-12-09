@@ -1,4 +1,5 @@
 import type { JsonRpcProvider } from "ethers";
+import type { ChainKey } from "./config.js";
 
 export type FinalityStatus = "pending" | "confirmed" | "finalized" | "unknown";
 
@@ -12,6 +13,8 @@ export interface FinalityAssessment {
   finalizedTagSupported: boolean;
   /** Finalized here means the execution chain's RPC finalized tag, not bridge-message settlement. */
   scope: "execution-chain-only";
+  chainPolicy: "ethereum-consensus-tag" | "rollup-execution-tag-only" | "polygon-checkpoint-not-assessed";
+  settlementFinality: "not-assessed";
   note: string;
 }
 
@@ -22,8 +25,21 @@ export interface FinalityAssessment {
  * requires the RPC's explicit finalized block tag to cover the receipt block.
  * If neither signal can be obtained, return "unknown" rather than pass.
  */
+const CHAIN_FINALITY_POLICY: Record<ChainKey, FinalityAssessment["chainPolicy"]> = {
+  ethereum: "ethereum-consensus-tag",
+  sepolia: "ethereum-consensus-tag",
+  base: "rollup-execution-tag-only",
+  "base-sepolia": "rollup-execution-tag-only",
+  arbitrum: "rollup-execution-tag-only",
+  optimism: "rollup-execution-tag-only",
+  linea: "rollup-execution-tag-only",
+  scroll: "rollup-execution-tag-only",
+  polygon: "polygon-checkpoint-not-assessed",
+};
+
 export async function assessFinality(
   provider: Pick<JsonRpcProvider, "getBlockNumber" | "getBlock">,
+  chain: ChainKey,
   blockNumber: number,
   requiredConfirmations: number,
 ): Promise<FinalityAssessment> {
@@ -48,13 +64,15 @@ export async function assessFinality(
     finalizedBlock,
     finalizedTagSupported: finalizedResult.supported,
     scope: "execution-chain-only" as const,
+    chainPolicy: CHAIN_FINALITY_POLICY[chain],
+    settlementFinality: "not-assessed" as const,
   };
 
   if (finalizedBlock !== null && finalizedBlock >= blockNumber) {
     return {
       ...common,
       status: "finalized",
-      note: "The execution-chain RPC finalized tag covers this block. This does not prove L1 settlement or bridge-message identity.",
+      note: chainPolicyNote(CHAIN_FINALITY_POLICY[chain]),
     };
   }
   if (confirmations >= requiredConfirmations) {
@@ -78,4 +96,15 @@ export async function assessFinality(
     status: "unknown",
     note: "Could not establish confirmations or finalized status for this receipt block.",
   };
+}
+
+function chainPolicyNote(policy: FinalityAssessment["chainPolicy"]): string {
+  switch (policy) {
+    case "ethereum-consensus-tag":
+      return "The execution-chain finalized tag covers this block. Bridge-message identity is still not verified.";
+    case "rollup-execution-tag-only":
+      return "The rollup execution-chain finalized tag covers this block; L1 data availability, challenge/proof finality, and bridge-message identity are not assessed.";
+    case "polygon-checkpoint-not-assessed":
+      return "The execution-chain finalized tag covers this block; Polygon checkpoint/finality semantics and bridge-message identity are not assessed.";
+  }
 }
