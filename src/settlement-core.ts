@@ -15,6 +15,8 @@ export interface ObservedTransfer {
   token: string;
   to: string;
   value: bigint;
+  /** True only when a protocol-native fill event was matched to the expected origin order. */
+  identityVerified?: boolean;
 }
 
 /** The minimal log shape protocol decoders need (an ethers `Log` satisfies it). */
