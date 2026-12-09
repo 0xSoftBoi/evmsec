@@ -675,8 +675,14 @@ validating those adapters is required before this command can return a
 verified `settled` verdict.
 
 `settlement diagnose` remains a best-effort forensic scan of token deliveries.
-It does not establish protocol message identity or finality and must not be read
-as a verified settlement verdict.
+Its positive outcome is named `delivery-complete` (not `settled`) because it
+does not establish protocol message identity or finality:
+
+```bash
+npm run evmsec -- settlement diagnose --protocol across \
+  --source-chain ethereum --intent-tx 0xDepositTx [--scan-blocks 50000] [--json]
+```
+
 
 ### `message-proof` — was the cross-chain message validly attested?
 
