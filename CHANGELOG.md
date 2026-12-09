@@ -8,6 +8,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`delegation-safety <eoa>` — EIP-7702 delegation target classification.**
+  `pq-readiness` detects the `0xef0100` prefix; this resolves the delegate and
+  classifies it: not-delegated (plain EOA, ok), delegated to a **known** audited
+  implementation (ok — six addresses from ethereum.org's Pectra EIP-7702
+  guidelines, each verified live to hold code on mainnet before bundling),
+  delegated to an **unknown** contract (critical, non-zero exit — fail closed),
+  delegated to an address with no code on this chain (warning — it may be live
+  on another chain), or a malformed `0xef` designator (warning). Also a member
+  of the `audit` family: on an EOA it is the only report, and the contract
+  checks no longer run against a 23-byte designator (previously `audit` on a
+  delegated EOA misread it as an unverified contract). Pure logic in
+  `src/delegation-core.ts` (unit-tested, incl. a test pinning the MetaMask
+  framework address as known — the Oct 2026 research report named it as a
+  drainer, ethereum.org lists it as audited, and no denylist is bundled until
+  an entry is verified against a non-conflicting primary source); thin command
+  in `src/commands/delegation-safety.ts` with `--json` / `--sarif` /
+  `--fail-on`. Live-validated 2026-12-09: vitalik.eth delegates to Ambire
+  (known, exit 0); Binance 14 (Oct 2026 7702-theft victim) has revoked and
+  reads not-delegated. The unknown-delegate critical path is covered by
+  offline tests; no currently-delegated-to-unknown EOA was found live for an
+  end-to-end run.
+
 - **`audit-bridge <route-id>` — one report card for a whole bridge route.**
   Runs the solvency invariant plus the full contract-audit check family
   (`verification-status`, `compiler-bugs`, `upgradeability`, `admin-power`,

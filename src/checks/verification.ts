@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { EtherscanSignal, MatchLevel, classifyVerification } from "../verification-core.js";
 
 const DEFAULT_SOURCIFY = "https://sourcify.dev/server";
@@ -15,7 +16,7 @@ const ETHERSCAN_V2 = "https://api.etherscan.io/v2/api";
 export const verificationCheck: Check = {
   id: "verification-status",
   title: "Source verification",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const base = ctx.opts.sourcify ?? DEFAULT_SOURCIFY;

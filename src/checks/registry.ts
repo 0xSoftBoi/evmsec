@@ -6,6 +6,7 @@ import { authorityCheck } from "./authority.js";
 import { mintAuthorityCheck } from "./mint.js";
 import { pauseGuardianCheck } from "./pause.js";
 import { freezeAuthorityCheck } from "./freeze.js";
+import { delegationCheck } from "./delegation.js";
 
 /**
  * The contract-audit family, in report order. `evmsec audit` runs all of them;
@@ -23,4 +24,8 @@ export const CONTRACT_CHECKS: Check[] = [
   mintAuthorityCheck,
   pauseGuardianCheck,
   freezeAuthorityCheck,
+  // Last: the one check that applies to EOAs (no code) rather than contracts.
+  // On a contract it does not apply, so it adds no noise to contract audits;
+  // on an EOA it is the only report, so `audit <eoa>` is now meaningful.
+  delegationCheck,
 ];

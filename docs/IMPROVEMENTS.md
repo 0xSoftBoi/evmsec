@@ -29,12 +29,11 @@ not a SaaS dashboard, not a model you have to trust, not a service that sees you
 traffic. The closed platforms own lanes 2–4; nobody owns "the `shellcheck` /
 `npm audit` of on-chain security." That's the gap.
 
-This positioning also dictates what we *don't* build: anything that needs a
+This positioning also dictates what we _don't_ build: anything that needs a
 trained model, a proprietary dataset, or privileged mempool access is out of
 lane. Every check below is a pure rule over public on-chain reads.
 
-(Timely tailwind: **OpenZeppelin Defender's monitoring is shutting down July 1,
-2026.** Self-hosted, code-defined alternatives have a real moment.)
+(Timely tailwind: **OpenZeppelin Defender's monitoring is shutting down July 1, 2026.** Self-hosted, code-defined alternatives have a real moment.)
 
 ## The check gaps worth filling
 
@@ -51,7 +50,7 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
 - **`oracle-hygiene`** — reads a Chainlink-style `latestRoundData()` and flags
   staleness past the heartbeat, a zero/negative answer, an incomplete or
   carried-over round, and (on L2s, via `--sequencer`) a down/just-restarted
-  sequencer. See `oracle-core.ts`. *Still open:* single-source detection (needs
+  sequencer. See `oracle-core.ts`. _Still open:_ single-source detection (needs
   the aggregator's oracle count) and a deviation check against a second feed.
 - **`compiler-bugs`** — extracts the exact solc version from the bytecode's CBOR
   metadata trailer and matches it against the Solidity team's bundled
@@ -60,7 +59,7 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
   their conditions and read elevated. See `compiler-core.ts`, `data/solc-bugs.ts`.
 - **`verification-status`** — queries Sourcify v2 and classifies the result as an
   exact match, a partial match, or unverified (fails CI); an unreachable provider
-  reads `unknown` rather than failing. See `verification-core.ts`. *Still open:*
+  reads `unknown` rather than failing. See `verification-core.ts`. _Still open:_
   an Etherscan V2 API fallback (needs a user-supplied key).
 
 ### Next (priority order)
@@ -68,17 +67,33 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
 1. **Authority depth** — extend `admin-power` with **Safe module/guard
    introspection** (an enabled module or a malicious guard is a back door around
    the threshold) and a **full privileged-role graph** (enumerate every
-   AccessControl role and its members, not just the proxy admin). *Why:* the
+   AccessControl role and its members, not just the proxy admin). _Why:_ the
    threshold is meaningless if a module can bypass it.
 
-2. **`delegation-safety <eoa>`** (EIP-7702) — `pq-readiness` already detects the
-   `0xef0100` delegation prefix; this resolves the **delegate target** and
-   classifies it (known/canonical vs unknown contract). *Why:* 7702 account
-   delegation is a 2025+ phishing/drainer vector and is directly readable.
+2. **`delegation-safety <eoa>`** (EIP-7702) — ✅ **shipped.** `pq-readiness`
+   already detects the `0xef0100` delegation prefix; this resolves the
+   **delegate target** and classifies it (see `delegation-core.ts`,
+   `checks/delegation.ts`, `commands/delegation-safety.ts`):
+   not-delegated (plain EOA, ok), delegated to a **known** audited
+   implementation (ok — six addresses from ethereum.org's Pectra EIP-7702
+   guidelines, each verified live to hold code on mainnet before bundling),
+   delegated to an **unknown** contract (critical, fails closed), delegated
+   to an address with no code on this chain (warning — the delegation may be
+   live on another chain), or a malformed `0xef` designator (warning). It is
+   also a member of the `audit` family: on an EOA it is the only report, and
+   the contract checks no longer run against a 23-byte designator (it is a
+   pointer, not bytecode — previously `audit` on a delegated EOA misread it
+   as an unverified contract). _Still open:_ **no denylist is bundled** —
+   the Oct 2026 research report's proposed headline entry conflicts with the
+   primary source (the address it names as an Inferno drainer is the address
+   ethereum.org lists as MetaMask's audited delegation framework), so a
+   denylist ships only when an entry is verified against a non-conflicting
+   primary source; and a codehash exact-match check on the delegate (item 4
+   below) would strengthen "known" beyond an address match.
 
 3. **Drift / baseline track** — snapshot a contract's security-relevant state
    (guardian set, validator/DVN set, bytecode codehash, admin) to a committed
-   baseline file and **diff on each run**, failing CI on unexpected drift. *Why:*
+   baseline file and **diff on each run**, failing CI on unexpected drift. _Why:_
    the snapshot-diff pattern catches silent privileged changes that point-in-time
    checks miss; it's the cron-native complement to `solvency --watch`. Includes a
    **balance-drain tripwire** (escrow balance dropping faster than a threshold)
@@ -92,18 +107,18 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
 
 The checks only matter if they're trivial to run:
 
-- ✅ **Check framework** — *shipped.* The contract-audit checks are unified behind
+- ✅ **Check framework** — _shipped._ The contract-audit checks are unified behind
   one `Check` contract over a shared context (`src/check.ts`, `src/checks/`):
   bytecode is fetched once and reused, each check returns a structured
   `CheckReport`, and a single runner renders human / JSON / SARIF. This removed
   the per-command duplication and the `audit` `process.exitCode` hack.
-- ✅ **`evmsec audit <address>`** — *shipped.* Runs the whole contract-audit family
+- ✅ **`evmsec audit <address>`** — _shipped._ Runs the whole contract-audit family
   over the shared context and prints one severity-ranked report card; `--fail-on`
   controls the exit threshold. See `commands/audit.ts`, `checks/registry.ts`.
-- ✅ **SARIF output** — *shipped.* Every contract-audit command takes `--sarif`
+- ✅ **SARIF output** — _shipped._ Every contract-audit command takes `--sarif`
   (SARIF 2.1.0), so findings surface as GitHub code-scanning alerts. README has a
   workflow that uploads it.
-- ✅ **GitHub Action** — *shipped.* A composite `action.yml` runs any evmsec
+- ✅ **GitHub Action** — _shipped._ A composite `action.yml` runs any evmsec
   command via an `args` input and builds from its own checkout, so it works
   without an npm release (`uses: 0xSoftBoi/evmsec@main`). A failing check fails
   the job; README documents a ready-to-paste workflow.
@@ -118,12 +133,12 @@ The pure cores are unit-tested offline; the `getLogs`-bound and live-call paths
 are not covered in CI (the sandboxed environment restricts `eth_getLogs` and some
 public RPCs are flaky). To pay down:
 
-- ✅ **Incident fixtures** — *shipped for the contract-audit family.* A
+- ✅ **Incident fixtures** — _shipped for the contract-audit family._ A
   record/replay harness (`src/testing/replay-provider.ts`,
   `scripts/capture-fixtures.ts`) captures the real on-chain reads for named
   mainnet contracts and replays them offline through the real assessors
   (`src/incident-fixtures.test.ts`), so end-to-end verdicts — not just the pure
-  cores — are regression-tested with no network. *Still open:* extend the fixture
+  cores — are regression-tested with no network. _Still open:_ extend the fixture
   set (more incidents, low-threshold Safes, oracle staleness) and cover the
   role-enumeration `getLogs` path (currently only the Ownable authority paths are
   pinned).
@@ -135,6 +150,14 @@ public RPCs are flaky). To pay down:
   decode end-to-end).
 - Live-validate each new check against a known mainnet instance before shipping
   (as was done for `message-proof`, the timelocks, and `admin-power`).
+  `delegation-safety` was live-validated 2026-12-09 (block 26,593,354): all six
+  bundled known-implementation addresses hold code on mainnet; vitalik.eth
+  (`0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045`) delegates to Ambire (known, exit
+  0); Binance 14 (`0x28C6c06298d514Db089934071355E5743bf21d60`, the Oct 2026
+  7702-theft victim) has since revoked and reads not-delegated. Still open: an
+  end-to-end live run of the unknown-delegate (critical) path — no
+  currently-delegated-to-unknown EOA was found live; that branch is covered by
+  offline unit tests plus the live delegate-code fetch proven by the known path.
 
 ## Guardrails carried into every addition
 

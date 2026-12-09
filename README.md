@@ -61,7 +61,10 @@ The fastest way in: point `audit` at any contract. It fetches the bytecode
 **once**, runs every check that applies to a generic contract — source
 verification, compiler-bug exposure, upgradeability, admin power, mint authority,
 pause guardian, freeze authority — and prints one report card, severity-ranked,
-with an overall verdict.
+with an overall verdict. Point it at an EOA instead and the only applicable
+check is `delegation-safety` (EIP-7702): whether the account delegates its
+execution to a contract, and whether that delegate is a known audited
+implementation.
 
 ```bash
 npm run evmsec -- audit 0xContract --chain ethereum
@@ -740,6 +743,51 @@ triage → resolve proxies → confirm from source → score → remediate — a
 [`PQ_MIGRATION_AUDIT.md`](PQ_MIGRATION_AUDIT.md), with a worked
 [sample report](examples/sample-pq-readiness-report.md) on mainnet contracts.
 
+### `delegation-safety` — is this account handing its execution to a contract it vetted?
+
+Since Pectra (May 2025) an ordinary EOA can delegate its execution to a smart
+contract: its code becomes the 23-byte designator `0xef0100 || delegate`, and
+every call to the account then runs the delegate's code in the account's own
+storage and balance context. One signature can give a contract control over
+everything in the account — and the delegation does not expire. Delegation
+phishing is a live vector: 97% of observed 7702 delegations were malicious
+(Wintermute, 2026), and the October 2026 Binance hot-wallet theft ran through
+exactly this mechanism.
+
+```bash
+npm run evmsec -- delegation-safety 0xEOA --chain ethereum [--json|--sarif]
+```
+
+Classification, from one `eth_getCode` on the account plus one on the delegate:
+
+- **not delegated** — plain EOA, nothing runs on it (ok).
+- **delegated to a known implementation** — one of the six audited
+  implementations listed by ethereum.org (Uniswap Calibur, Alchemy Modular
+  Account, Ambire, MetaMask Delegation Framework, Ethereum Foundation AA team,
+  Luganodes Pectra Batch Contract), each verified live to hold code on mainnet
+  before bundling (ok — with a caveat, below).
+- **delegated to an unknown contract** — no audited implementation matches it
+  (**critical, non-zero exit** — fail closed; it can drain the account the
+  moment it receives funds).
+- **delegated to an address with no code on this chain** — nothing executes
+  here, but the delegation may be live on another chain (warning — delegation
+  is per-chain, and a chain-id-0 authorization applies everywhere).
+
+**Known is not safe.** A known implementation is audited code, not a safety
+guarantee for _this_ account: confirm it is the implementation your wallet set
+up, and check whether it is an upgradeable proxy. **No denylist is bundled:**
+the Oct 2026 research report's proposed headline entry conflicts with the
+primary source (the address it names as a drainer is the address ethereum.org
+lists as MetaMask's audited framework), so no drainer address ships until one
+is verified against a non-conflicting primary source. The pure classification
+logic (`delegation-core.ts`) is unit-tested offline; `audit` runs this check
+too — on an EOA it is the only report, and contract checks do not run against
+a 23-byte designator (it is a pointer, not bytecode).
+
+```bash
+evmsec delegation-safety 0xEOA || alert "account delegates to an unknown contract"
+```
+
 ## Supported chains
 
 `ethereum · base · arbitrum · optimism · polygon · sepolia · base-sepolia`
@@ -862,6 +910,7 @@ src/
   protocols/                 pluggable settlement decoders (Protocol interface; erc7683, across, cow)
   pq-core.ts                 pure post-quantum scheme classification (bytecode → verdict)
   authority-core.ts          pure authority classification (EOA / Safe / timelock → verdict)
+  delegation-core.ts         pure EIP-7702 delegation parsing + classification (designator → verdict)
   oracle-core.ts             pure price-feed hygiene (staleness / zero / sequencer → verdict)
   compiler-core.ts           pure solc-version extraction (CBOR) + bug-list matching
   data/solc-bugs.ts          bundled solc bug lists (derived; npm run gen:solc-bugs)
@@ -877,7 +926,7 @@ src/
     run.ts                   shared runner + assessTarget (fetch bytecode once → run checks)
     registry.ts              the contract-audit family (what `audit` runs)
     onchain.ts               shared on-chain reads (proxy/authority/Safe/timelock probes)
-    {upgradeability,authority,compiler,verification,mint,pause,freeze}.ts
+    {upgradeability,authority,compiler,verification,mint,pause,freeze,delegation}.ts
   testing/replay-provider.ts record/replay provider (test-only; excluded from the build)
   fixtures/incidents/*.json  pinned real-contract reads + expected verdicts (offline replay)
   incident-fixtures.test.ts  replays the fixtures through the real assessors, no network
@@ -897,6 +946,7 @@ src/
     settlement.ts            cross-chain intent fill verification (erc7683/across/cow)
     message-proof.ts         cross-chain message attestation (Wormhole/Hyperlane)
     pq-readiness.ts          post-quantum readiness of a verifier (Shor-breakable?)
+    delegation-safety.ts     EIP-7702 delegation target classification (known/unknown?)
   index.ts                   CLI dispatcher
 bridges.json                 route registry (verify before trusting)
 ```

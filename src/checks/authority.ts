@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, Severity, report } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { addressKind } from "../lib.js";
 import { classifyAuthority } from "../authority-core.js";
 import { probeSafe, probeTimelock, resolveAuthority } from "./onchain.js";
@@ -11,7 +12,7 @@ import { probeSafe, probeTimelock, resolveAuthority } from "./onchain.js";
 export const authorityCheck: Check = {
   id: "admin-power",
   title: "Admin power",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target, opts } = ctx;

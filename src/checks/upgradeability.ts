@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, report } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { EIP1967, ZEPPELINOS, addressFromSlot, shortAddr, withRetry } from "../lib.js";
 
 /**
@@ -9,7 +10,7 @@ import { EIP1967, ZEPPELINOS, addressFromSlot, shortAddr, withRetry } from "../l
 export const upgradeabilityCheck: Check = {
   id: "upgradeability",
   title: "Upgradeability",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target } = ctx;

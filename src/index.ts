@@ -14,6 +14,7 @@ import { freezeAuthority } from "./commands/freeze-authority.js";
 import { audit } from "./commands/audit.js";
 import { auditBridge } from "./commands/audit-bridge.js";
 import { authority } from "./commands/authority.js";
+import { delegationSafety } from "./commands/delegation-safety.js";
 import { deps } from "./commands/deps.js";
 import { serve } from "./commands/serve.js";
 
@@ -21,6 +22,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   audit,
   "audit-bridge": auditBridge,
   authority,
+  "delegation-safety": delegationSafety,
   deps,
   solvency,
   upgradeability,
@@ -50,6 +52,9 @@ commands:
   authority <snapshot|          signer-set drift monitoring: snapshot a Safe /
   check|watch>                   timelock / authority into a baseline file,
                                  then check (CI) or watch (alert on any drift)
+  delegation-safety <eoa>       EIP-7702: is this account handing execution
+                                  to a contract, and is that contract vetted?
+                                  (non-zero if delegated to an unknown contract)
   deps [manifest]               audit your on-chain dependencies (the external
                                   contracts you trust) from a deps.json manifest
   solvency <route-id|--all>     is a lock-and-mint bridge fully backed?
@@ -125,6 +130,7 @@ examples:
   evmsec settlement --source-chain ethereum --intent-tx 0xOpen \\
                     --fill-tx 0xFill
   evmsec pq-readiness 0xVerifier --chain ethereum --json
+  evmsec delegation-safety 0xEOA --chain ethereum --json
 `;
 
 async function main(): Promise<void> {

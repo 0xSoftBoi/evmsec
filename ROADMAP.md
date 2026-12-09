@@ -149,8 +149,8 @@ singleton, a 7702 delegate is a known target).
 ## Beyond v1 — the research-grounded plan
 
 A broader set of on-chain-readable checks (oracle hygiene, compiler-bug exposure,
-EIP-7702 delegation safety, source-verification status, guardian/validator-set
-drift baselines) plus distribution work (npm, GitHub Action, Docker, SARIF, an
+EIP-7702 delegation safety — ✅ shipped as `delegation-safety`, see above —,
+source-verification status, guardian/validator-set drift baselines) plus distribution work (npm, GitHub Action, Docker, SARIF, an
 `evmsec audit <address>` meta-command) is scoped in
 [docs/IMPROVEMENTS.md](./docs/IMPROVEMENTS.md), along with where evmsec sits in
 the monitoring landscape and the validation debt to pay down.

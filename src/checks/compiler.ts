@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { withRetry } from "../lib.js";
 import { classifyCompilerBugs, extractSolcVersion } from "../compiler-core.js";
 import { resolveImplementation } from "./onchain.js";
@@ -11,7 +12,7 @@ import { resolveImplementation } from "./onchain.js";
 export const compilerBugsCheck: Check = {
   id: "compiler-bugs",
   title: "Compiler bugs",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target, code } = ctx;
