@@ -626,57 +626,57 @@ unit-tested offline across every provider combination.
 
 ### `settlement` — did the cross-chain intent actually get filled?
 
-Decode an intent on the source chain to learn what the filler _promised_ to
-deliver, then check the `fill` tx really delivered that token and amount to the
-intended recipient, before the deadline, and final. The decoder is pluggable via
-`--protocol` (default ERC-7683):
+Decode an intent on the source chain to learn what the filler promised to
+deliver, then inspect destination-chain delivery evidence. The decoder is
+pluggable via `--protocol` (default ERC-7683):
 
-| `--protocol` | intent event                          | notes                                                                                       |
-| ------------ | ------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `erc7683`    | `Open` (`maxSpent`)                   | the [ERC-7683](https://eips.ethereum.org/EIPS/eip-7683) standard; cross-chain               |
-| `across`     | `FundsDeposited` / `V3FundsDeposited` | Across SpokePool; cross-chain                                                               |
-| `cow`        | `Trade` (batch)                       | CoW Protocol; **same-chain** — pass the settlement tx as both `--intent-tx` and `--fill-tx` |
+| `--protocol` | intent event | settlement model |
+| --- | --- | --- |
+| `erc7683` | `Open` (`maxSpent`) | cross-chain; destination order linkage still required |
+| `across` | `FundsDeposited` / `V3FundsDeposited` | cross-chain; destination fill/deposit linkage and HubPool settlement still required |
+| `cow` | `Trade` (batch) | same-chain; exact order UID / receiver linkage still required |
 
 ```bash
-# ERC-7683 / Across (cross-chain)
 npm run evmsec -- settlement --protocol across \
   --source-chain ethereum --intent-tx 0xDepositTx \
   --fill-tx 0xFillTx [--dest-chain base] [--finality-depth 12] [--json]
 
-# CoW (same-chain: one settlement tx is both sides)
 npm run evmsec -- settlement --protocol cow \
   --source-chain ethereum --intent-tx 0xSettleTx --fill-tx 0xSettleTx
 ```
 
-Per output it reports `settled` / `unsettled` / `anomaly` and exits non-zero on
-anything but a clean settlement — catching missing fills, wrong-recipient fills,
-late fills, and underfills.
+**Important: the command now fails closed.** Current protocol adapters decode
+generic ERC-20 `Transfer` logs but do not bind the destination event to the
+origin `orderId` / `depositId` / CoW order UID. A matching transfer is therefore
+reported as `unverified`, not `settled`, and exits non-zero. It is delivery
+evidence only; it is not proof that this particular protocol message executed.
+Native-token outputs remain unverified as well.
 
-**`settlement diagnose`** is the forensic counterpart for an intent that _should_
-have settled but didn't. Without needing a fill tx, it scans the destination for
-the expected token's deliveries to the recipient and classifies the failure
-mode — `never-filled`, `underfilled`, `filled-late`, or `settled` — with the
-on-chain evidence (the completing tx, how late, how short):
+Finality is reported separately:
 
-```bash
-npm run evmsec -- settlement diagnose --protocol across \
-  --source-chain ethereum --intent-tx 0xDepositTx [--scan-blocks 50000] [--json]
-```
+- `pending`: the configured confirmation threshold has not been reached.
+- `confirmed`: the threshold has been reached, but the RPC finalized tag does
+  not cover the receipt block (or the RPC does not support that tag).
+- `finalized`: the RPC's explicit `finalized` block tag covers the receipt
+  block. Confirmation depth alone can never produce this state.
+- `unknown`: no usable finality signal could be established.
 
-Honestly scoped. Each decoder reads the protocol's own deposit/trade event (ABIs
-from the official contracts) and verifies ERC-20 deliveries via Transfer logs;
-native-token outputs are flagged, not proven. **Omit `--fill-tx` to
-auto-discover it**: the tool scans the last `--scan-blocks` (default 50k) of the
-destination for the matching delivery (chunked to survive node `getLogs` caps)
-and picks the earliest tx that satisfies the output — falling back to a clear
-message when it can't, so you can pass `--fill-tx` or widen the window. Limits:
-**UniswapX** isn't supported — its `Fill` event carries no output amounts, so the
-promise can't be read from logs alone (it needs the signed order / calldata —
-roadmap). CoW verifies delivery to the order `owner` (the `Trade` event omits an
-optional `receiver`). It does **not** cryptographically verify cross-chain
-message proofs. Decoders are unit-tested offline; **validate a new protocol
-against a real settlement before trusting a number.** Treat it as a settlement
-_audit helper_, not an oracle.
+The JSON result includes the chain finality policy and scope. Ethereum's
+consensus finalized tag is distinguished from rollup execution-chain finality;
+Base, Arbitrum, Optimism, Linea, and Scroll still require separate L1 settlement
+or proof assessment, and Polygon checkpoint semantics are not inferred from
+the execution tag. No current result claims bridge-level settlement finality.
+
+Protocol-specific evidence still required is emitted in
+`protocolFinalityPolicy`: ERC-7683 destination fill/settler linkage; Across
+destination fill matched to the origin deposit plus HubPool/root settlement
+state; and CoW's exact order UID and receiver semantics. Implementing and
+validating those adapters is required before this command can return a
+verified `settled` verdict.
+
+`settlement diagnose` remains a best-effort forensic scan of token deliveries.
+It does not establish protocol message identity or finality and must not be read
+as a verified settlement verdict.
 
 ### `message-proof` — was the cross-chain message validly attested?
 
