@@ -25,7 +25,8 @@ export interface TargetAssessment {
  * Build the shared context for one target (bytecode fetched **once**) and run the
  * applicable checks against it, isolating a per-check failure as an explicit, blocking execution-error report.
  * The reusable core behind `runChecks` (CLI), `deps` (many targets), and the MCP
- * server. Returns an empty `reports` array when nothing applies (an EOA).
+ * server. Returns an empty `reports` array when nothing applies (e.g. a
+ * contract target when only the EOA-oriented delegation check was requested).
  */
 export async function assessTarget(
   checks: Check[],
@@ -49,7 +50,9 @@ export async function assessTarget(
         executionError: true,
         summary: `CHECK EXECUTION ERROR — could not run: ${err instanceof Error ? err.message : String(err)}`,
         evidence: {},
-        notes: ["The result is incomplete. Treat this audit as failed; do not interpret this as a clean or skipped check."],
+        notes: [
+          "The result is incomplete. Treat this audit as failed; do not interpret this as a clean or skipped check.",
+        ],
       };
     }
   });
@@ -72,10 +75,28 @@ export async function runChecks(checks: Check[], args: string[], usage: string):
   const { ctx, reports } = await assessTarget(checks, provider, c, target, opts);
 
   if (reports.length === 0) {
-    // Only happens when the target has no code — nothing here applies to an EOA.
-    if (p.json)
-      console.log(JSON.stringify({ tool: "evmsec", target, chain: c.key, error: "no code at address" }, null, 2));
-    else console.log(`\n${target} on ${c.name} has no code (EOA or self-destructed) — nothing to audit.\n`);
+    // Only happens when no requested check applies. For the contract-audit
+    // family that means the target has no code (an EOA); for the EOA-oriented
+    // delegation-safety command it means the opposite — the target is a
+    // contract, which has no delegation to classify. Say which it is.
+    if (ctx.code === "0x") {
+      if (p.json)
+        console.log(JSON.stringify({ tool: "evmsec", target, chain: c.key, error: "no code at address" }, null, 2));
+      else console.log(`\n${target} on ${c.name} has no code (EOA or self-destructed) — nothing to audit.\n`);
+    } else {
+      if (p.json)
+        console.log(
+          JSON.stringify(
+            { tool: "evmsec", target, chain: c.key, error: "target is a contract; no requested check applies" },
+            null,
+            2,
+          ),
+        );
+      else
+        console.log(
+          `\n${target} on ${c.name} is a contract — the requested check applies to EOAs, not contracts; run \`evmsec audit\` on it instead.\n`,
+        );
+    }
     process.exitCode = 1;
     return;
   }
