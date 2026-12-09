@@ -159,6 +159,92 @@ test("mergeSnapshots: incoming wins on key collision, keeps the rest", () => {
   assert.equal(merged.snapshots.find((s) => s.address === SAFE_A.address)!.threshold, 3);
 });
 
+test("diffSnapshots: guard changes fire, unreadable guard is not 'none'", () => {
+  assert.equal(diffSnapshots(SAFE_A, snap({ guard: "0x2222222222222222222222222222222222222222" }))[0].field, "guard");
+  // baseline had no guard field at all (old file) vs a guard set now — fires
+  assert.equal(diffSnapshots(SAFE_A, snap({ guard: null }))[0].field, "guard");
+  assert.equal(diffSnapshots(snap({ guard: null }), snap({ guard: null })).length, 0);
+});
+
+test("diffSnapshots: blockNumber is audit trail only, never a drift", () => {
+  assert.deepEqual(diffSnapshots(SAFE_A, snap({ blockNumber: 26593354 })), []);
+  assert.deepEqual(diffSnapshots(snap({ blockNumber: 100 }), snap({ blockNumber: 200 })), []);
+});
+
+test("diffSnapshots: balance is tripwired, not plain-diffed", () => {
+  const ETHER = 10n ** 18n;
+  const bal = (eth: bigint): string => String(eth * ETHER);
+  // 9% drop, small change, and growth: no drift at the default 10%
+  assert.deepEqual(diffSnapshots(snap({ balanceWei: bal(100n) }), snap({ balanceWei: bal(91n) })), []);
+  assert.deepEqual(diffSnapshots(snap({ balanceWei: bal(100n) }), snap({ balanceWei: bal(99n) })), []);
+  assert.deepEqual(diffSnapshots(snap({ balanceWei: bal(100n) }), snap({ balanceWei: bal(150n) })), []);
+  // 11% drop trips, labelled balance
+  const fired = diffSnapshots(snap({ balanceWei: bal(100n) }), snap({ balanceWei: bal(89n) }));
+  assert.equal(fired.length, 1);
+  assert.equal(fired[0].field, "balance");
+  assert.match(fired[0].after, /−11\.00%/);
+  // zero baseline never trips; custom threshold honoured; absolute floor is AND
+  assert.deepEqual(diffSnapshots(snap({ balanceWei: "0" }), snap({ balanceWei: "0" })), []);
+  assert.deepEqual(
+    diffSnapshots(snap({ balanceWei: bal(100n) }), snap({ balanceWei: bal(80n) }), { maxDropPct: 25 }),
+    [],
+  );
+  assert.deepEqual(
+    diffSnapshots(snap({ balanceWei: bal(2n) }), snap({ balanceWei: bal(1n) }), {
+      maxDropPct: 10,
+      maxDropWei: String(5n * ETHER),
+    }),
+    [],
+  );
+  // missing balance on either side: no verdict, no drift
+  assert.deepEqual(diffSnapshots(SAFE_A, snap({ balanceWei: bal(1n) })), []);
+});
+
+test("diffSnapshots: role fingerprint diffs only when both sides were captured", () => {
+  const fp = "0x" + "aa".repeat(32);
+  const fp2 = "0x" + "bb".repeat(32);
+  assert.equal(
+    diffSnapshots(snap({ roleFingerprint: fp }), snap({ roleFingerprint: fp2 }))[0].field,
+    "roleFingerprint",
+  );
+  assert.deepEqual(diffSnapshots(snap({ roleFingerprint: fp }), snap({ roleFingerprint: fp })), []);
+  // one side not captured (undefined): no drift — the read needs archive getLogs
+  assert.deepEqual(diffSnapshots(snap({ roleFingerprint: fp }), snap({})), []);
+  assert.deepEqual(diffSnapshots(SAFE_A, snap({ roleFingerprint: fp })), []);
+  // captured as "no roles" (null) vs roles appearing: fires
+  assert.equal(
+    diffSnapshots(snap({ roleFingerprint: null }), snap({ roleFingerprint: fp }))[0].field,
+    "roleFingerprint",
+  );
+});
+
+test("parseBaselineFile: new optional fields validated, old files still parse", () => {
+  const good = parseBaselineFile(
+    JSON.stringify({
+      version: 1,
+      snapshots: [{ ...SAFE_A, blockNumber: 26593354, balanceWei: "1000000000000000000", guard: null }],
+    }),
+    "f.json",
+  );
+  assert.equal(good.snapshots[0].blockNumber, 26593354);
+  assert.throws(
+    () => parseBaselineFile(JSON.stringify({ version: 1, snapshots: [{ ...SAFE_A, balanceWei: "1.5" }] }), "f.json"),
+    /bad balanceWei/,
+  );
+  assert.throws(
+    () => parseBaselineFile(JSON.stringify({ version: 1, snapshots: [{ ...SAFE_A, blockNumber: -1 }] }), "f.json"),
+    /bad blockNumber/,
+  );
+  assert.throws(
+    () =>
+      parseBaselineFile(
+        JSON.stringify({ version: 1, snapshots: [{ ...SAFE_A, roleFingerprint: "0x1234" }] }),
+        "f.json",
+      ),
+    /bad roleFingerprint/,
+  );
+});
+
 test("renderAuthorityHuman/Json: drifted and clean states", () => {
   const baseline: BaselineFile = { version: 1, snapshots: [SAFE_A] };
   const clean = renderAuthorityHuman(baseline, []);

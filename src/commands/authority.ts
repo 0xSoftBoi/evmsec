@@ -7,6 +7,7 @@ import {
   AuthoritySnapshot,
   BaselineFile,
   Drift,
+  DriftOptions,
   computeAuthorityTransitions,
   diffBaselines,
   mergeSnapshots,
@@ -17,10 +18,21 @@ import {
 } from "../authority-watch-core.js";
 
 const USAGE = `usage:
-  evmsec authority snapshot --route <route-id> [--out baseline.json] [--append]
-  evmsec authority snapshot --address 0x.. [--address 0x..] [--chain ethereum] [--label "..."] [--out baseline.json] [--append]
-  evmsec authority check --baseline baseline.json [--json]
-  evmsec authority watch --baseline baseline.json [--interval 300] [--webhook URL] [--json]`;
+  evmsec authority snapshot --route <route-id> [--out baseline.json] [--append] [--roles]
+  evmsec authority snapshot --address 0x.. [--address 0x..] [--chain ethereum] [--label "..."] [--out baseline.json] [--append] [--roles]
+  evmsec authority check --baseline baseline.json [--json] [--update-baseline]
+      [--balance-drop-pct <n>] [--balance-drop-wei <n>] [--min-balance-wei <n>]
+  evmsec authority watch --baseline baseline.json [--interval 300] [--webhook URL] [--json]
+      [--balance-drop-pct <n>] [--balance-drop-wei <n>] [--min-balance-wei <n>]
+
+  snapshot records, per address: kind, codehash, block number, native balance,
+  Safe owners/threshold/modules/guard, timelock delay, 7702 delegation — and,
+  with --roles, a fingerprint of the privileged-role graph (needs an archive
+  RPC; the read needs eth_getLogs). check fails CI (exit 1) on any drift;
+  a native-balance drop only fails when it trips the drain threshold
+  (default: ≥10% — see --balance-drop-pct). --update-baseline is the deliberate
+  re-baseline path: it prints the drift it is accepting, rewrites the baseline
+  file, and exits 0. Never automatic — review the drift before committing it.`;
 
 const CONCURRENCY = Math.max(1, Number(process.env.EVMSEC_CONCURRENCY ?? 5));
 
@@ -48,10 +60,17 @@ interface SnapshotOpts {
   label?: string;
   out: string;
   append: boolean;
+  roles: boolean;
 }
 
 function parseSnapshot(args: string[]): SnapshotOpts {
-  const o: SnapshotOpts = { addresses: [], chainKey: "ethereum", out: "authority-baseline.json", append: false };
+  const o: SnapshotOpts = {
+    addresses: [],
+    chainKey: "ethereum",
+    out: "authority-baseline.json",
+    append: false,
+    roles: false,
+  };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--address") o.addresses.push(args[++i]);
@@ -60,6 +79,7 @@ function parseSnapshot(args: string[]): SnapshotOpts {
     else if (a === "--label") o.label = args[++i];
     else if (a === "--out") o.out = args[++i];
     else if (a === "--append") o.append = true;
+    else if (a === "--roles") o.roles = true;
     else throw new Error(`unknown flag ${a}\n${USAGE}`);
   }
   if (!o.routeId && o.addresses.length === 0) throw new Error(`snapshot needs --route or --address\n${USAGE}`);
@@ -69,14 +89,15 @@ function parseSnapshot(args: string[]): SnapshotOpts {
 /** Capture the current state of every baseline entry (parallel, order-stable). */
 async function captureAll(
   entries: Array<Pick<AuthoritySnapshot, "address" | "chain" | "label">>,
+  opts: { roles?: boolean } = {},
 ): Promise<AuthoritySnapshot[]> {
   return mapWithConcurrency(entries, CONCURRENCY, async (e) => {
     const c = chain(e.chain);
-    return captureAuthoritySnapshot(getProvider(c), c.key, e.address, e.label);
+    return captureAuthoritySnapshot(getProvider(c), c.key, e.address, e.label, undefined, opts);
   });
 }
 
-async function snapshotRoute(route: Route): Promise<AuthoritySnapshot[]> {
+async function snapshotRoute(route: Route, opts: { roles?: boolean } = {}): Promise<AuthoritySnapshot[]> {
   const seen = new Map<string, AuthoritySnapshot>();
   const put = (s: AuthoritySnapshot): void => {
     if (!seen.has(snapshotKey(s))) seen.set(snapshotKey(s), s);
@@ -93,7 +114,7 @@ async function snapshotRoute(route: Route): Promise<AuthoritySnapshot[]> {
   // each contract's authority and capture *it* — the signer set is the asset.
   const contracts = await mapWithConcurrency(jobs, CONCURRENCY, async (j) => {
     const c = chain(j.chainKey);
-    const s = await captureAuthoritySnapshot(getProvider(c), c.key, j.address, j.label);
+    const s = await captureAuthoritySnapshot(getProvider(c), c.key, j.address, j.label, undefined, opts);
     return { job: j, snapshot: s };
   });
   for (const { snapshot } of contracts) put(snapshot);
@@ -108,7 +129,7 @@ async function snapshotRoute(route: Route): Promise<AuthoritySnapshot[]> {
       authAddr = null;
     }
     if (!authAddr || authAddr.toLowerCase() === snapshot.address.toLowerCase()) return null;
-    return captureAuthoritySnapshot(provider, c.key, authAddr, `${job.label} authority`, job.label);
+    return captureAuthoritySnapshot(provider, c.key, authAddr, `${job.label} authority`, job.label, opts);
   });
   for (const s of authorities) if (s) put(s);
   return [...seen.values()];
@@ -120,12 +141,12 @@ async function snapshot(args: string[]): Promise<void> {
   if (o.routeId) {
     const route = findRoute(o.routeId);
     console.error(`resolving authorities for route ${route.id} (${route.bridge} ${route.asset})…`);
-    incoming = await snapshotRoute(route);
+    incoming = await snapshotRoute(route, { roles: o.roles });
   } else {
     const c = chain(o.chainKey);
     incoming = await mapWithConcurrency(o.addresses, CONCURRENCY, async (a, i) => {
       const label = o.label ?? (o.addresses.length === 1 ? `${a} (${c.key})` : `${a} (${c.key}) #${i + 1}`);
-      return captureAuthoritySnapshot(getProvider(c), c.key, a, label);
+      return captureAuthoritySnapshot(getProvider(c), c.key, a, label, undefined, { roles: o.roles });
     });
   }
 
@@ -154,20 +175,60 @@ function loadBaseline(path: string): BaselineFile {
   return parseBaselineFile(readFileSync(path, "utf8"), path);
 }
 
+/** Shared tripwire flags for check/watch. Throws on a bad value. */
+function parseDriftOptions(args: string[], i: number): { opts: DriftOptions; consumed: number } {
+  const a = args[i];
+  const v = args[i + 1];
+  if (v === undefined) throw new Error(`${a} needs a value\n${USAGE}`);
+  if (a === "--balance-drop-pct") {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("--balance-drop-pct needs 0–100");
+    return { opts: { maxDropPct: n }, consumed: 2 };
+  }
+  if (a === "--balance-drop-wei" || a === "--min-balance-wei") {
+    if (!/^\d+$/.test(v)) throw new Error(`${a} needs a non-negative integer (wei)`);
+    return { opts: { [a === "--balance-drop-wei" ? "maxDropWei" : "minBaselineWei"]: v }, consumed: 2 };
+  }
+  throw new Error(`unknown flag ${a}\n${USAGE}`);
+}
+
 async function check(args: string[]): Promise<void> {
   let baselinePath = "";
   let json = false;
+  let updateBaseline = false;
+  let driftOpts: DriftOptions = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--baseline") baselinePath = args[++i];
     else if (a === "--json") json = true;
-    else throw new Error(`unknown flag ${a}\n${USAGE}`);
+    else if (a === "--update-baseline") updateBaseline = true;
+    else if (a.startsWith("--balance-drop-") || a === "--min-balance-wei") {
+      const parsed = parseDriftOptions(args, i);
+      driftOpts = { ...driftOpts, ...parsed.opts };
+      i += parsed.consumed - 1;
+    } else throw new Error(`unknown flag ${a}\n${USAGE}`);
   }
   if (!baselinePath) throw new Error(`check needs --baseline\n${USAGE}`);
 
   const baseline = loadBaseline(baselinePath);
-  const current = await captureAll(baseline.snapshots);
-  const drifts = diffBaselines(baseline, current);
+  // Re-capture role fingerprints only when the baseline has them.
+  const roles = baseline.snapshots.some((s) => s.roleFingerprint !== undefined);
+  const current = await captureAll(baseline.snapshots, { roles });
+  const drifts = diffBaselines(baseline, current, driftOpts);
+
+  if (updateBaseline && drifts.length > 0) {
+    // Deliberate re-baseline: accept the drift shown above, rewrite the file
+    // with the current state, exit 0. The drift is printed first so the
+    // operator reviews what they are accepting before committing it.
+    if (json) console.log(renderAuthorityJson(baseline, drifts, true));
+    else console.log(renderAuthorityHuman(baseline, drifts));
+    const rebased = mergeSnapshots(baseline, current);
+    writeFileSync(baselinePath, JSON.stringify(rebased, null, 2) + "\n");
+    console.error(
+      `⚠ baseline updated: ${drifts.length} drifted field(s) accepted into ${baselinePath} — review the diff above before committing it.`,
+    );
+    return;
+  }
 
   if (json) console.log(renderAuthorityJson(baseline, drifts));
   else console.log(renderAuthorityHuman(baseline, drifts));
@@ -202,6 +263,7 @@ async function watch(args: string[]): Promise<void> {
   let intervalSec = 300;
   let webhook: string | undefined;
   let json = false;
+  let driftOpts: DriftOptions = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--baseline") baselinePath = args[++i];
@@ -210,11 +272,16 @@ async function watch(args: string[]): Promise<void> {
       if (!Number.isFinite(intervalSec) || intervalSec < 5) throw new Error("--interval needs ≥ 5 seconds");
     } else if (a === "--webhook") webhook = args[++i];
     else if (a === "--json") json = true;
-    else throw new Error(`unknown flag ${a}\n${USAGE}`);
+    else if (a.startsWith("--balance-drop-") || a === "--min-balance-wei") {
+      const parsed = parseDriftOptions(args, i);
+      driftOpts = { ...driftOpts, ...parsed.opts };
+      i += parsed.consumed - 1;
+    } else throw new Error(`unknown flag ${a}\n${USAGE}`);
   }
   if (!baselinePath) throw new Error(`watch needs --baseline\n${USAGE}`);
 
   const baseline = loadBaseline(baselinePath);
+  const roles = baseline.snapshots.some((s) => s.roleFingerprint !== undefined);
   const state = new Map<string, boolean>(); // key → currently drifted
   let stop = false;
   const onSignal = (): void => {
@@ -230,8 +297,8 @@ async function watch(args: string[]): Promise<void> {
 
   const at = (): string => new Date().toISOString();
   while (!stop) {
-    const current = await captureAll(baseline.snapshots);
-    const drifts = diffBaselines(baseline, current);
+    const current = await captureAll(baseline.snapshots, { roles });
+    const drifts = diffBaselines(baseline, current, driftOpts);
     const byKey = new Map<string, Drift[]>();
     for (const d of drifts) {
       const key = `${d.chain}:${d.address.toLowerCase()}`;

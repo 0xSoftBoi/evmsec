@@ -544,18 +544,41 @@ npm run evmsec -- authority snapshot --route polygon-pos-usdc --out authority.js
 npm run evmsec -- authority snapshot --address 0xSafe... --chain ethereum --label "Bridge multisig"
 
 # CI: exit non-zero on ANY drift (owner added/removed, threshold, modules,
-# timelock delay, 7702 delegation, codehash, authority kind)
+# guard, timelock delay, 7702 delegation, codehash, authority kind)
 npm run evmsec -- authority check --baseline authority.json
 
 # watch: poll and alert once per drift/recovery transition
 npm run evmsec -- authority watch --baseline authority.json --interval 300 --webhook https://...
+
+# deliberate re-baseline after a reviewed change — prints the drift it accepts,
+# rewrites the baseline, exits 0. Never automatic.
+npm run evmsec -- authority check --baseline authority.json --update-baseline
 ```
 
 Each entry records the kind (`safe` / `timelock` / `eoa` / `contract`), the
-codehash (proxy upgrades fire as drift), and for Safes the full owner list,
-threshold, and enabled modules — an added module is a back door around the
-threshold, so it diffs too. An EOA that gains an EIP-7702 delegation is a
-takeover until proven otherwise.
+codehash (proxy upgrades fire as drift — a changed codehash is a
+bytecode-immutability failure), the block number at capture, and the native
+balance. For Safes the full owner list, threshold, enabled modules, and the
+guard are recorded — an added module is a back door around the threshold, so
+it diffs too, and a guard swap is a privileged change the threshold never
+sees. An EOA that gains an EIP-7702 delegation is a takeover until proven
+otherwise.
+
+Two things are deliberately _not_ plain diffs. The native balance changes
+legitimately all the time, so it only fails through the **balance-drain
+tripwire**: a drop of at least `--balance-drop-pct` percent (default 10), and
+— when also given — at least `--balance-drop-wei` absolute; both must hold.
+Use `--min-balance-wei` to ignore dust balances. evmsec invents no "normal"
+withdrawal rate — the threshold is the operator's. And the privileged-role
+graph is captured only with `snapshot --roles`, as a compact fingerprint of
+`role:holder` lines: the read needs archive `eth_getLogs`, which the default
+public RPC refuses, so it is opt-in and a fingerprint that could not be
+captured is never diffed as a change.
+
+Guardian/validator sets have no single on-chain getter shared across
+bridges, so there is no invented guardian probe — a guardian-set change shows
+up through the authority it guards (owner/threshold/role fingerprint), and
+`authority-depth` covers the role graph in full.
 
 ### `freeze-authority` — can an individual holder be frozen or seized?
 
@@ -948,6 +971,8 @@ src/
   protocols/                 pluggable settlement decoders (Protocol interface; erc7683, across, cow)
   pq-core.ts                 pure post-quantum scheme classification (bytecode → verdict)
   authority-core.ts          pure authority classification (EOA / Safe / timelock → verdict)
+  authority-watch-core.ts    pure baseline snapshot shape + drift diff (guard, balance tripwire input, role fingerprint)
+  drift-core.ts              pure balance-drain tripwire + role-graph fingerprint (keccak of role:holder lines)
   delegation-core.ts         pure EIP-7702 delegation parsing + classification (designator → verdict)
   oracle-core.ts             pure price-feed hygiene (staleness / zero / sequencer → verdict)
   compiler-core.ts           pure solc-version extraction (CBOR) + bug-list matching

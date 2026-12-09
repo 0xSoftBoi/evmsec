@@ -33,6 +33,12 @@ class FakeProvider extends JsonRpcProvider {
   override async getCode(address: string): Promise<string> {
     return this.codes.get(address.toLowerCase()) ?? "0x";
   }
+  override async getBalance(): Promise<bigint> {
+    return 100n * 10n ** 18n;
+  }
+  override async getBlockNumber(): Promise<number> {
+    return 26593354;
+  }
   override async call(tx: any): Promise<string> {
     const data = String(tx.data ?? "");
     if (data.startsWith(sel("getThreshold()"))) return coder.encode(["uint256"], [2]);
@@ -198,6 +204,84 @@ test("probeSafeDepth: non-Safe contract returns null", async () => {
     }
   }
   assert.equal(await probeSafeDepth(new Nope(codes([])) as never, PLAIN), null);
+});
+
+test("captureAuthoritySnapshot: records balance and block number", async () => {
+  const p = new FakeProvider(codes([[SAFE, "0x6000"]]));
+  const s = await captureAuthoritySnapshot(p as never, "ethereum", SAFE, "test safe");
+  assert.equal(s.balanceWei, String(100n * 10n ** 18n));
+  assert.equal(s.blockNumber, 26593354);
+});
+
+test("captureAuthoritySnapshot: Safe guard read via getGuard", async () => {
+  class Guarded extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()")))
+        return coder.encode(["address"], ["0x2222222222222222222222222222222222222222"]);
+      return super.call(tx);
+    }
+  }
+  const s = await captureAuthoritySnapshot(new Guarded(codes([[SAFE, "0x6000"]])) as never, "ethereum", SAFE, "safe");
+  assert.equal(s.guard, "0x2222222222222222222222222222222222222222");
+});
+
+test("captureAuthoritySnapshot: zero guard reads as no guard", async () => {
+  class NoGuard extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()")))
+        return coder.encode(["address"], ["0x0000000000000000000000000000000000000000"]);
+      return super.call(tx);
+    }
+  }
+  const s = await captureAuthoritySnapshot(new NoGuard(codes([[SAFE, "0x6000"]])) as never, "ethereum", SAFE, "safe");
+  assert.equal(s.guard, null);
+});
+
+test("captureAuthoritySnapshot: v1.3.0 Safe reads the guard from its storage slot", async () => {
+  class SlotGuard extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()"))) throw new Error("revert");
+      return super.call(tx);
+    }
+    override async getStorage(): Promise<string> {
+      return coder.encode(["address"], ["0x2222222222222222222222222222222222222222"]);
+    }
+  }
+  const s = await captureAuthoritySnapshot(new SlotGuard(codes([[SAFE, "0x6000"]])) as never, "ethereum", SAFE, "safe");
+  assert.equal(s.guard, "0x2222222222222222222222222222222222222222");
+});
+
+test("captureAuthoritySnapshot: --roles fingerprints a non-AccessControl contract as no roles", async () => {
+  // The scripted fake answers Safe/timelock calls for every address, so force
+  // a plain-contract path by reverting those probes, as the timelock test does.
+  class PlainContract extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (
+        data.startsWith(sel("getThreshold()")) ||
+        data.startsWith(sel("getOwners()")) ||
+        data.startsWith(sel("getMinDelay()"))
+      )
+        throw new Error("revert");
+      return super.call(tx);
+    }
+    override async getStorage(): Promise<string> {
+      return "0x" + "00".repeat(32);
+    }
+  }
+  const s = await captureAuthoritySnapshot(
+    new PlainContract(codes([[PLAIN, "0x6000"]])) as never,
+    "ethereum",
+    PLAIN,
+    "plain",
+    undefined,
+    { roles: true },
+  );
+  assert.equal(s.kind, "contract");
+  assert.equal(s.roleFingerprint, null);
 });
 
 test("captureAuthoritySnapshot: unknown when code is unreadable", async () => {

@@ -8,6 +8,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Drift / baseline track — `authority` extended with guard, native
+  balance, block number, role fingerprint, balance-drain tripwire, and
+  `--update-baseline`.** Snapshots now record the Safe guard (read via
+  `getGuard()` with the guard-storage-slot fallback, because Safe v1.3.0's
+  `getGuard` is internal), the native balance in wei, and the block number
+  at capture; `snapshot --roles` also records a compact fingerprint of the
+  privileged-role graph (opt-in — the read needs archive `eth_getLogs`).
+  The balance is never plain-diffed: it fails only through the drain
+  tripwire in `src/drift-core.ts` (a drop of at least `--balance-drop-pct`
+  percent, default 10, and — when also given — at least
+  `--balance-drop-wei` absolute; both must hold; `--min-balance-wei`
+  ignores dust). Any codehash change fails and is labelled as a
+  bytecode-immutability failure. `check --update-baseline` is the
+  deliberate re-baseline path: it prints the drift it accepts, rewrites
+  the baseline file, and exits 0 — never automatic. Old baseline files
+  still parse (new fields are optional, but malformed ones fail loudly).
+  Pure logic in `src/drift-core.ts` and `src/authority-watch-core.ts`
+  (unit-tested, incl. fake-provider capture tests for guard, balance,
+  block, and role fingerprint). Live-validated 2026-12-09: Ethena's
+  former admin Safe (5-of-10, guard `0x74abe780…`) and Ethena's 24h
+  timelock snapshot and check clean (exit 0); tampered baselines fail
+  with exit 1 for a 90% balance drop, a changed codehash, and a changed
+  guard; `--update-baseline` accepts a reviewed drift and re-checks
+  clean. A fully-enumerated live role-graph fingerprint was not validated
+  end-to-end (archive `eth_getLogs` refused on the public RPC) — covered
+  by offline tests. No guardian-set probe is invented: guardian/validator
+  sets have no single on-chain getter shared across bridges, so a change
+  surfaces through the authority it guards.
+
 - **`authority-depth <address>` — Safe modules/guard + the full
   privileged-role graph.** The depth `admin-power` does not see: enabled
   Safe modules (each can execute from the Safe without meeting the

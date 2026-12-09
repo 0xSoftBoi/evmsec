@@ -19,6 +19,7 @@ import {
 import { RoleHolder } from "../mint-authority-core.js";
 import { AuthoritySnapshot, delegationTarget } from "../authority-watch-core.js";
 import { RoleEntry } from "../authority-depth-core.js";
+import { roleFingerprint } from "../drift-core.js";
 
 /**
  * Resolve a single-address role getter (`owner()`, `pauser()`, `masterMinter()`,
@@ -111,13 +112,17 @@ export async function probeTimelock(provider: Provider, addr: string): Promise<n
   return null;
 }
 
-/** Full Gnosis Safe composition: threshold, owner list, and enabled modules. Null if not a Safe. */
+/** Full Gnosis Safe composition: threshold, owner list, enabled modules, and guard. Null if not a Safe. */
 export interface SafeComposition {
   threshold: number;
   /** EIP-55, as returned by the Safe (not sorted — the diff sorts). */
   owners: string[];
   /** EIP-55 enabled modules, paginated via getModulesPaginated. */
   modules: string[];
+  /** The guard address, or null when no guard is set. */
+  guard: string | null;
+  /** False when the guard could not be read at all (pre-1.3 Safe) — unknown, never "none". */
+  guardRead: boolean;
 }
 
 const SENTINEL = "0x0000000000000000000000000000000000000001";
@@ -133,6 +138,7 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
         "function getThreshold() view returns (uint256)",
         "function getOwners() view returns (address[])",
         "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+        "function getGuard() view returns (address)",
       ],
       provider,
     );
@@ -155,10 +161,33 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
     } catch {
       // no module support — treat as zero modules rather than "not a Safe"
     }
+    // Guard: getGuard() first; Safe v1.3.0's getGuard is internal, so a revert
+    // falls back to the guard storage slot (same fallback as probeSafeDepth).
+    // A guard that cannot be read at all stays unknown, never "none".
+    let guard: string | null = null;
+    let guardRead = false;
+    try {
+      const g = (await withRetry(() => safe.getGuard(), { label: "getGuard" })) as string;
+      guard = getAddress(g);
+      if (guard === "0x0000000000000000000000000000000000000000") guard = null;
+      guardRead = true;
+    } catch {
+      try {
+        const word = await withRetry(() => provider.getStorage(addr, GUARD_STORAGE_SLOT), {
+          label: "guard slot",
+        });
+        guard = addressFromSlot(word);
+        guardRead = true;
+      } catch {
+        // guard stays unread
+      }
+    }
     return {
       threshold: Number(threshold),
       owners: (owners as string[]).map((o) => getAddress(o)),
       modules,
+      guard,
+      guardRead,
     };
   } catch {
     return null;
@@ -171,6 +200,11 @@ export async function readSafeComposition(provider: Provider, addr: string): Pro
  * plain EOA → contract. Never throws for an unresolvable address — an
  * unreadable target snapshots as `unknown` so its *appearance* later still
  * diffs (fail visible, not silent).
+ *
+ * Balance and block number are best-effort (single attempt, no retries):
+ * a read failure leaves the field absent rather than failing the snapshot.
+ * The role fingerprint is opt-in (`opts.roles`) — the read needs archive
+ * `eth_getLogs`, which the default public RPC refuses.
  */
 export async function captureAuthoritySnapshot(
   provider: Provider,
@@ -178,17 +212,31 @@ export async function captureAuthoritySnapshot(
   address: string,
   label: string,
   guards?: string,
+  opts: { roles?: boolean } = {},
 ): Promise<AuthoritySnapshot> {
   const addr = requireAddress(address, "snapshot address");
   const at = new Date().toISOString();
-  const base = { address: addr, chain: chainKey, label, capturedAt: at, guards };
+  const base: AuthoritySnapshot = {
+    address: addr,
+    chain: chainKey,
+    label,
+    capturedAt: at,
+    guards,
+  } as AuthoritySnapshot;
 
-  let code: string;
-  try {
-    code = await withRetry(() => provider.getCode(addr), { label: "getCode" });
-  } catch {
+  // Balance + block: best-effort, in parallel with the code read.
+  const [codeResult, balanceResult, blockResult] = await Promise.allSettled([
+    withRetry(() => provider.getCode(addr), { label: "getCode" }),
+    provider.getBalance(addr),
+    provider.getBlockNumber(),
+  ]);
+  if (balanceResult.status === "fulfilled") base.balanceWei = String(balanceResult.value);
+  if (blockResult.status === "fulfilled") base.blockNumber = Number(blockResult.value);
+
+  if (codeResult.status === "rejected") {
     return { ...base, kind: "unknown", codehash: "unreadable" };
   }
+  const code = codeResult.value;
   const codehash = keccak256(code);
 
   // EIP-7702 delegation: the account is still an EOA, but its code executes.
@@ -200,15 +248,37 @@ export async function captureAuthoritySnapshot(
     return { ...base, kind: "eoa", codehash, delegation: null };
   }
 
+  // Role fingerprint (opt-in): computed for any contract-shaped target;
+  // readRoleGraph itself returns accessControl=false for non-AccessControl
+  // bytecode, which fingerprints as null ("no roles").
+  let fingerprint: string | null | undefined;
+  if (opts.roles) {
+    try {
+      const graph = await readRoleGraph(provider, addr);
+      fingerprint = graph.accessControl ? roleFingerprint(graph.roles) : null;
+    } catch {
+      fingerprint = undefined;
+    }
+  }
+
   const safe = await readSafeComposition(provider, addr);
   if (safe) {
-    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules };
+    return {
+      ...base,
+      kind: "safe",
+      codehash,
+      owners: safe.owners,
+      threshold: safe.threshold,
+      modules: safe.modules,
+      guard: safe.guardRead ? safe.guard : undefined,
+      roleFingerprint: fingerprint,
+    };
   }
   const delaySec = await probeTimelock(provider, addr);
   if (delaySec !== null) {
-    return { ...base, kind: "timelock", codehash, minDelaySec: delaySec };
+    return { ...base, kind: "timelock", codehash, minDelaySec: delaySec, roleFingerprint: fingerprint };
   }
-  return { ...base, kind: "contract", codehash };
+  return { ...base, kind: "contract", codehash, roleFingerprint: fingerprint };
 }
 
 /**
