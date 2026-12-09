@@ -30,6 +30,7 @@ export async function settlement(args: string[]): Promise<void> {
   }
 
   const proto = getProtocol(o.protocol ?? DEFAULT_PROTOCOL);
+  const protocolPolicy = protocolFinalityPolicy(proto.key);
   const src = chain(o.sourceChain);
 
   const intentReceipt = await withRetry(() => getProvider(src).getTransactionReceipt(o.intentTx!), {
@@ -93,14 +94,15 @@ export async function settlement(args: string[]): Promise<void> {
       continue;
     }
     const check = matchDelivery(out, transfers);
-    // Current adapters decode generic ERC-20 transfers, not protocol fill events.
-    // They cannot bind this transfer to the order/message ID, so fail closed.
+    // Only adapters with an exact destination fill-event match can authenticate
+    // the transfer. Across currently implements this; ERC-7683 and CoW do not.
     const identityVerified = transfers.some((transfer) => transfer.identityVerified === true);
     const verdict = classify(check, {
       deadlineMet,
       finalized,
       expectedAmount: out.amount,
       identityVerified,
+      settlementFinalityVerified: protocolPolicy.settlementFinality !== "not-assessed",
     });
     if (finality.status !== "finalized") {
       verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);
@@ -125,7 +127,7 @@ export async function settlement(args: string[]): Promise<void> {
           finalized,
           finality,
           messageIdentityVerified: results.length > 0 && results.every((result) => !result.native && transfers.some((t) => t.identityVerified === true)),
-          protocolFinalityPolicy: protocolFinalityPolicy(proto.key),
+          protocolFinalityPolicy: protocolPolicy,
           outputs: results.map((r) => ({
             token: r.out.token,
             recipient: r.out.recipient,
@@ -366,7 +368,7 @@ function render(
   console.log(`  deadline    ${deadlineStr}`);
 
   for (const r of results) {
-    const mark = r.verdict.status === "settled" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
+    const mark = r.verdict.status === "settled" || r.verdict.status === "fill-verified" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
     const tokenLabel = r.native ? "native" : shortAddr(r.out.token);
     const fmt = (v: bigint): string =>
       r.dec !== undefined && r.dec !== null
