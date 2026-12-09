@@ -51,7 +51,7 @@ export const cow: Protocol = {
       });
     }
     if (outputs.length === 0) return null;
-    return { protocol: "cow", orderId: firstUid, user: firstOwner, fillDeadline: 0, outputs };
+    return { protocol: "cow", orderId: firstUid, user: firstOwner, fillDeadline: 0, originChainId: ctx.srcChainId, outputs };
   },
 
   parseFill: decodeErc20Transfers,
