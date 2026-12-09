@@ -28,7 +28,7 @@ export const across: Protocol = {
   key: "across",
   label: "Across",
 
-  parseIntent(logs: readonly LogLike[]): NormalizedOrder | null {
+  parseIntent(logs: readonly LogLike[], ctx): NormalizedOrder | null {
     for (const log of logs) {
       const topic = log.topics[0];
       if (topic !== MODERN_TOPIC && topic !== LEGACY_TOPIC) continue;
@@ -54,6 +54,7 @@ export const across: Protocol = {
         orderId: String(a.depositId),
         user: depositor,
         fillDeadline: Number(a.fillDeadline),
+        originChainId: ctx.srcChainId,
         outputs: [output],
       };
     }
