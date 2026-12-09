@@ -56,19 +56,23 @@ export const authorityCheck: Check = {
     if (delaySec !== null) evidence["timelock delay"] = `${delaySec}s`;
 
     // "unknown" = we could not resolve a controller via the two patterns this
-    // check understands (EIP-1967 admin slot, `owner()`). We fail *closed* — a
+    // check understands (EIP-1967 admin slot, owner()). We fail *closed* — a
     // security tool shouldn't show a green pass for "I couldn't tell who controls
     // this" — but this is explicitly NOT an accusation: the target may be
     // immutable, renounced elsewhere, or governed by a DAO / AccessControl roles /
-    // a Compound-style `admin()` that this check does not resolve. Expect it on
+    // a Compound-style admin() that this check does not resolve. Expect it on
     // many well-run contracts (Curve, Frax, Balancer all land here). Renounced
     // (zero address) is a clean ok.
+    const nonzeroSafeExtension =
+      safeComposition !== null &&
+      ((safeComposition.guard !== null && !/^0x0+$/i.test(safeComposition.guard)) ||
+        (safeComposition.fallbackHandler !== null && !/^0x0+$/i.test(safeComposition.fallbackHandler)));
+    const safeCompositionIncomplete =
+      safeComposition !== null &&
+      (safeComposition.modulesStatus !== "complete" || safeComposition.extensionsStatus !== "complete");
     const moduleRisk =
       safeComposition !== null &&
-      (safeComposition.modules.length > 0 ||
-        safeComposition.modulesStatus !== "complete" ||
-        safeComposition.extensionsStatus !== "complete" ||
-        (safeComposition.guard !== null && !/^0x0+$/i.test(safeComposition.guard)));
+      (safeComposition.modules.length > 0 || safeCompositionIncomplete || nonzeroSafeExtension);
     const severity: Severity = verdict.fail
       ? "critical"
       : verdict.risk === "elevated" || verdict.kind === "unknown" || moduleRisk
@@ -87,7 +91,9 @@ export const authorityCheck: Check = {
     if (safeComposition?.fallbackHandler && !/^0x0+$/i.test(safeComposition.fallbackHandler))
       notes.push("A Safe fallback handler is configured. Review its source and exposed fallback behavior.");
     if (safeComposition && safeComposition.extensionsStatus !== "complete")
-      notes.push("Safe guard/fallback-handler configuration could not be fully read. Missing values are unknown, not evidence that no extension is configured.");
+      notes.push(
+        "Safe guard/fallback-handler configuration could not be fully read. Missing values are unknown, not evidence that no extension is configured.",
+      );
     if (safeComposition && safeComposition.modulesStatus !== "complete")
       notes.push(
         "Safe module enumeration was not complete. The module list is unknown, not empty; do not treat this authority assessment as complete.",
