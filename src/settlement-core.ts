@@ -115,7 +115,7 @@ export function classify(
         "confirm the order type (maxSpent is an upper bound, not always the exact amount)",
     );
   }
-  if (!opts.finalized) warnings.push("fill block is not yet beyond the finality depth");
+  if (!opts.finalized) warnings.push("fill block is not reported finalized by the execution-chain RPC");
 
   if (opts.identityVerified === false) {
     warnings.push("delivery transfer observed, but protocol fill/message identity was not verified");
