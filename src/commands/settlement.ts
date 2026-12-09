@@ -140,6 +140,11 @@ export async function settlement(args: string[]): Promise<void> {
       ),
     );
   } else {
+    console.log(
+      `Execution-chain finality: ${finality.status} (${finality.chainPolicy}); bridge settlement finality: not assessed.`,
+    );
+    console.log(`  ${finality.note}`);
+    console.log("  Protocol message identity: not verified by the current adapter.");
     render(proto.label, src, destChain, order, fillTx, fillBlock, fillTs, fillDeadline, results);
   }
 
@@ -217,7 +222,7 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
 /**
  * `--diagnose`: scan the destination for the expected token's deliveries to the
  * recipient and classify why the intent did (or didn't) settle. Exits non-zero
- * on any non-`settled` verdict.
+ * on any non-`delivery-complete` verdict.
  */
 async function runDiagnose(
   destChain: ChainConfig,
