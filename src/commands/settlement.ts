@@ -124,7 +124,7 @@ export async function settlement(args: string[]): Promise<void> {
           deadlineMet,
           finalized,
           finality,
-          messageIdentityVerified: results.every((result) => result.native || transfers.some((t) => t.identityVerified === true)),
+          messageIdentityVerified: results.length > 0 && results.every((result) => !result.native && transfers.some((t) => t.identityVerified === true)),
           protocolFinalityPolicy: protocolFinalityPolicy(proto.key),
           outputs: results.map((r) => ({
             token: r.out.token,
@@ -132,6 +132,7 @@ export async function settlement(args: string[]): Promise<void> {
             expected: r.out.amount.toString(),
             delivered: r.native ? null : r.check?.deliveredValue.toString(),
             status: r.verdict.status,
+            identityVerified: !r.native && transfers.some((transfer) => transfer.identityVerified === true),
             anomalies: r.verdict.anomalies,
             warnings: r.verdict.warnings,
           })),
