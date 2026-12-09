@@ -101,7 +101,9 @@ export async function settlement(args: string[]): Promise<void> {
       expectedAmount: out.amount,
       identityVerified: false,
     });
-    if (finality.status !== "finalized") {\n      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);\n    }
+    if (finality.status !== "finalized") {
+      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);
+    }
     const dec = await tokenDecimals(destChain, out.token, decimalsCache);
     results.push({ out, check, verdict, dec });
   }
