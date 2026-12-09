@@ -76,7 +76,16 @@ export const ROLES = {
   DEFAULT_ADMIN: `0x${"0".repeat(64)}`,
   MINTER: keccak256(toUtf8Bytes("MINTER_ROLE")),
   PAUSER: keccak256(toUtf8Bytes("PAUSER_ROLE")),
+  BURNER: keccak256(toUtf8Bytes("BURNER_ROLE")),
 } as const;
+
+/** Well-known OpenZeppelin AccessControl role labels, by role hash. */
+export const ROLE_LABELS: Record<string, string> = {
+  [ROLES.DEFAULT_ADMIN]: "DEFAULT_ADMIN_ROLE",
+  [ROLES.MINTER]: "MINTER_ROLE",
+  [ROLES.PAUSER]: "PAUSER_ROLE",
+  [ROLES.BURNER]: "BURNER_ROLE",
+};
 
 /** AccessControl reads we need to enumerate role holders. */
 export const ACCESS_CONTROL_ABI = [

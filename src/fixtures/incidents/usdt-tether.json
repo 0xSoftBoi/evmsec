@@ -14,6 +14,7 @@
     "compiler-bugs": "ok",
     "upgradeability": "ok",
     "admin-power": "warning",
+    "authority-depth": "ok",
     "mint-authority": "ok",
     "pause-guardian": "warning",
     "freeze-authority": "warning"
@@ -66,6 +67,10 @@
     {
       "key": "{\"method\":\"call\",\"transaction\":{\"to\":\"0xC6CDE7C39eB2f0F0095F41570af89eFC2C1Ea828\",\"data\":\"0x6a42b8f8\"},\"blockTag\":\"latest\"}",
       "result": "0x"
+    },
+    {
+      "key": "{\"method\":\"call\",\"transaction\":{\"to\":\"0xdAC17F958D2ee523a2206206994597C13D831ec7\",\"data\":\"0xe75235b8\"},\"blockTag\":\"latest\"}",
+      "error": "execution reverted (no data present; likely require(false) occurred (action=\"call\", data=\"0x\", reason=\"require(false)\", transaction={ \"data\": \"0xe75235b8\", \"to\": \"0xdAC17F958D2ee523a2206206994597C13D831ec7\" }, invocation=null, revert=null, code=CALL_EXCEPTION, version=6.17.0)"
     },
     {
       "key": "{\"method\":\"call\",\"transaction\":{\"to\":\"0xdAC17F958D2ee523a2206206994597C13D831ec7\",\"data\":\"0x5c975abb\"},\"blockTag\":\"latest\"}",

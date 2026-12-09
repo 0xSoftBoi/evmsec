@@ -5,9 +5,20 @@
 
 import { Contract, getAddress, keccak256 } from "ethers";
 import { Provider } from "../check.js";
-import { EIP1967, ZEPPELINOS, addressFromSlot, addressKind, requireAddress, withRetry } from "../lib.js";
+import {
+  EIP1967,
+  ROLE_LABELS,
+  ZEPPELINOS,
+  addressFromSlot,
+  addressKind,
+  enumerateRoleHolders,
+  requireAddress,
+  selectorsPresent,
+  withRetry,
+} from "../lib.js";
 import { RoleHolder } from "../mint-authority-core.js";
 import { AuthoritySnapshot, delegationTarget } from "../authority-watch-core.js";
+import { RoleEntry } from "../authority-depth-core.js";
 
 /**
  * Resolve a single-address role getter (`owner()`, `pauser()`, `masterMinter()`,
@@ -111,6 +122,9 @@ export interface SafeComposition {
 
 const SENTINEL = "0x0000000000000000000000000000000000000001";
 
+/** keccak256("guard_manager.guard.address") — Safe GuardManager storage slot (v1.3.0+). */
+export const GUARD_STORAGE_SLOT = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
+
 export async function readSafeComposition(provider: Provider, addr: string): Promise<SafeComposition | null> {
   try {
     const safe = new Contract(
@@ -195,6 +209,158 @@ export async function captureAuthoritySnapshot(
     return { ...base, kind: "timelock", codehash, minDelaySec: delaySec };
   }
   return { ...base, kind: "contract", codehash };
+}
+
+/**
+ * Safe depth reads: enabled modules + guard. Returns null when the address is
+ * not a Safe (getThreshold reverts). The read flags distinguish "none" from
+ * "unreadable": pre-1.3 Safes have no getGuard, and very old ones no
+ * getModulesPaginated — both read as unknown, never as clean.
+ */
+export interface SafeDepthRead {
+  modules: string[];
+  modulesRead: boolean;
+  guard: string | null;
+  guardRead: boolean;
+}
+
+export async function probeSafeDepth(provider: Provider, addr: string): Promise<SafeDepthRead | null> {
+  const safe = new Contract(
+    addr,
+    [
+      "function getThreshold() view returns (uint256)",
+      "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+      "function getGuard() view returns (address)",
+    ],
+    provider,
+  );
+  try {
+    await withRetry(() => safe.getThreshold(), { label: "getThreshold" });
+  } catch {
+    return null;
+  }
+
+  const modules: string[] = [];
+  let modulesRead = false;
+  try {
+    let start = SENTINEL;
+    for (let i = 0; i < 20; i++) {
+      const [array, next] = (await withRetry(() => safe.getModulesPaginated(start, 10), {
+        label: "getModulesPaginated",
+      })) as [string[], string];
+      for (const m of array) modules.push(getAddress(m));
+      if (getAddress(next) === getAddress(SENTINEL)) break;
+      start = next;
+    }
+    modulesRead = true;
+  } catch {
+    // no module support — modules stay unread, not "none"
+  }
+
+  let guard: string | null = null;
+  let guardRead = false;
+  try {
+    const g = (await withRetry(() => safe.getGuard(), { label: "getGuard" })) as string;
+    guard = getAddress(g);
+    guardRead = true;
+    if (guard === "0x0000000000000000000000000000000000000000") guard = null;
+  } catch {
+    // Safe v1.3.0's getGuard is internal (no public getter), so read the
+    // namespaced slot directly — keccak256("guard_manager.guard.address"),
+    // safe-global/safe-contracts v1.3.0 contracts/base/GuardManager.sol.
+    try {
+      const word = await withRetry(() => provider.getStorage(addr, GUARD_STORAGE_SLOT), {
+        label: "guard slot",
+      });
+      guard = addressFromSlot(word);
+      guardRead = true;
+    } catch {
+      // guard stays unread, not "none"
+    }
+  }
+
+  return { modules, modulesRead, guard, guardRead };
+}
+
+const ACCESS_CONTROL_SELECTORS = new Set(["91d14854", "248a9ca3", "2f2ff15d"]); // hasRole / getRoleAdmin / grantRole
+
+export interface RoleGraphRead {
+  /** false when the target shows no AccessControl selectors at all. */
+  accessControl: boolean;
+  roles: RoleEntry[];
+  /** true when the RoleGranted history scan failed — discovery may be incomplete. */
+  eventsFailed: boolean;
+}
+
+/**
+ * Enumerate the full privileged-role graph of an AccessControl target: the
+ * well-known roles (DEFAULT_ADMIN / MINTER / PAUSER / BURNER, by re-derived
+ * hash) plus any role discovered from RoleGranted history. Each role's
+ * holders are classified EOA vs contract. Returns accessControl=false when
+ * the (implementation) bytecode has no AccessControl selectors at all.
+ */
+export async function readRoleGraph(provider: Provider, target: string): Promise<RoleGraphRead> {
+  const implementation = await resolveImplementation(provider, target);
+  const scanned = implementation
+    ? await withRetry(() => provider.getCode(implementation), { label: "impl getCode" })
+    : await withRetry(() => provider.getCode(target), { label: "getCode" });
+  if (selectorsPresent(scanned, ACCESS_CONTROL_SELECTORS).size === 0) {
+    return { accessControl: false, roles: [], eventsFailed: false };
+  }
+
+  const roles: RoleEntry[] = [];
+  const seen = new Set<string>();
+
+  // enumerateRoleHolders surfaces the raw RPC error, which can be a
+  // multi-hundred-character JSON blob. Keep the useful signal, not the dump:
+  // the common failure is a public RPC refusing archive getLogs.
+  const shortNote = (note: string | undefined): string | undefined => {
+    if (!note) return undefined;
+    if (/archive|getLogs|403 Forbidden/i.test(note))
+      return "this RPC blocks archive getLogs — try an archive/indexer RPC";
+    return note.length > 200 ? `${note.slice(0, 200)}…` : note;
+  };
+
+  const addRole = async (role: string, label: string | null): Promise<void> => {
+    if (seen.has(role.toLowerCase())) return;
+    seen.add(role.toLowerCase());
+    const found = await enumerateRoleHolders(provider, target, role);
+    if (found.method === "none") {
+      roles.push({ role, label, holders: [], method: "none", note: shortNote(found.note) });
+      return;
+    }
+    const holders: RoleEntry["holders"] = [];
+    for (const a of found.holders) holders.push({ address: a, kind: await addressKind(provider, a) });
+    roles.push({ role, label, holders, method: found.method, note: found.note });
+  };
+
+  for (const [hash, label] of Object.entries(ROLE_LABELS)) await addRole(hash, label);
+
+  // Discover roles actually used: RoleGranted history, any role.
+  let eventsFailed = false;
+  try {
+    const c = new Contract(
+      target,
+      ["event RoleGranted(bytes32 indexed role, address indexed account, address indexed sender)"],
+      provider,
+    );
+    const logs = await withRetry(() => c.queryFilter(c.filters.RoleGranted(), 0, "latest"), {
+      label: "RoleGranted logs",
+    });
+    const discovered = new Set<string>();
+    for (const l of logs) {
+      const r = (l as unknown as { args?: { role?: string } }).args?.role;
+      if (r) discovered.add(r.toLowerCase());
+    }
+    for (const r of [...discovered].sort()) {
+      await addRole(r, ROLE_LABELS[r] ?? null);
+    }
+  } catch {
+    eventsFailed = true;
+  }
+
+  roles.sort((a, b) => (a.label ?? a.role).localeCompare(b.label ?? b.role));
+  return { accessControl: true, roles, eventsFailed };
 }
 
 /** Best-effort read of a supply cap (`cap()` / `maxSupply()`) as a string, or null. */

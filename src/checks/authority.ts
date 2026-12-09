@@ -61,7 +61,7 @@ export const authorityCheck: Check = {
         : "ok";
 
     const notes = [
-      "confirm the full privileged-role set against source — this resolves at most one controlling authority.",
+      "this resolves at most one controlling authority — run `evmsec authority-depth` for the Safe modules/guard and the full privileged-role graph.",
     ];
     if (verdict.kind === "unknown")
       notes.push(

@@ -3,6 +3,7 @@ import { verificationCheck } from "./verification.js";
 import { compilerBugsCheck } from "./compiler.js";
 import { upgradeabilityCheck } from "./upgradeability.js";
 import { authorityCheck } from "./authority.js";
+import { authorityDepthCheck } from "./authority-depth.js";
 import { mintAuthorityCheck } from "./mint.js";
 import { pauseGuardianCheck } from "./pause.js";
 import { freezeAuthorityCheck } from "./freeze.js";
@@ -21,6 +22,7 @@ export const CONTRACT_CHECKS: Check[] = [
   compilerBugsCheck,
   upgradeabilityCheck,
   authorityCheck,
+  authorityDepthCheck,
   mintAuthorityCheck,
   pauseGuardianCheck,
   freezeAuthorityCheck,

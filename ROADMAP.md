@@ -139,10 +139,23 @@ is treated as a single key), a **timelock** (reads OZ `getMinDelay()` / Compound
 `delay()` — flags a zero or too-short delay against a `--min-delay` floor), an
 unrecognized **contract** (elevated — inspect), or **renounced**. Exits non-zero
 when a single key controls it. Pure logic in `authority-core.ts` is unit-tested.
-Still open (tracked in [docs/IMPROVEMENTS.md](./docs/IMPROVEMENTS.md)): Safe
-module/guard introspection, full privileged-role-graph enumeration, and a
-codehash exact-match allowlist primitive (verify a Safe is the canonical
-singleton, a 7702 delegate is a known target).
+
+✅ **`authority-depth` — shipped.** The depth `admin-power` does not see:
+Safe module/guard introspection (an enabled module executes from the Safe
+without meeting the threshold — elevated; a non-zero guard can block
+executions — elevated; unreadable modules/guard read unknown, never clean)
+and a full privileged-role graph (every AccessControl role — well-known
+labels plus roles discovered from `RoleGranted` history — with holders
+classified EOA/contract; an EOA holder or a single-member role is critical
+and fails CI). No known-module allowlist is bundled: an unknown module is
+reported elevated with its address, not vouched for. Pure logic in
+`authority-depth-core.ts` is unit-tested; readers (`probeSafeDepth`,
+`readRoleGraph`) in `src/checks/onchain.ts` are covered by deterministic
+fake-provider tests; the six incident fixtures were re-captured live with
+`authority-depth: ok` recorded. Still open (tracked in
+[docs/IMPROVEMENTS.md](./docs/IMPROVEMENTS.md)): a codehash exact-match
+allowlist primitive (verify a Safe is the canonical singleton, a 7702
+delegate is a known target).
 
 ---
 

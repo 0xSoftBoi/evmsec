@@ -34,6 +34,7 @@ const SPECS: Spec[] = [
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     expect: {
       "admin-power": "critical",
+      "authority-depth": "ok",
       upgradeability: "critical",
       "pause-guardian": "critical",
       "freeze-authority": "critical",
@@ -47,7 +48,7 @@ const SPECS: Spec[] = [
     source: "https://etherscan.io/address/0x6B175474E89094C44Da98b954EedeAC495271d0F#code",
     chain: "ethereum",
     address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-    expect: { upgradeability: "ok", "admin-power": "warning" },
+    expect: { upgradeability: "ok", "admin-power": "warning", "authority-depth": "ok" },
   },
   {
     name: "usdt-tether",
@@ -56,7 +57,7 @@ const SPECS: Spec[] = [
     source: "https://etherscan.io/address/0xdAC17F958D2ee523a2206206994597C13D831ec7#code",
     chain: "ethereum",
     address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-    expect: { "admin-power": "warning", upgradeability: "ok", "freeze-authority": "warning" },
+    expect: { "admin-power": "warning", upgradeability: "ok", "freeze-authority": "warning", "authority-depth": "ok" },
   },
   {
     name: "wbtc",
@@ -65,7 +66,7 @@ const SPECS: Spec[] = [
     source: "https://etherscan.io/address/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599#code",
     chain: "ethereum",
     address: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599",
-    expect: { "admin-power": "warning", upgradeability: "ok" },
+    expect: { "admin-power": "warning", upgradeability: "ok", "authority-depth": "ok" },
   },
   {
     name: "ethena-usde",
@@ -74,7 +75,7 @@ const SPECS: Spec[] = [
     source: "https://etherscan.io/address/0x4c9EDD5852cd905f086C759E8383e09bff1E68B3#readContract",
     chain: "ethereum",
     address: "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3",
-    expect: { "admin-power": "ok" },
+    expect: { "admin-power": "ok", "authority-depth": "ok" },
   },
   {
     name: "compound-cusdc",
@@ -83,7 +84,7 @@ const SPECS: Spec[] = [
     source: "https://etherscan.io/address/0x39AA39c021dfbaE8faC545936693aC917d5E7563",
     chain: "ethereum",
     address: "0x39AA39c021dfbaE8faC545936693aC917d5E7563",
-    expect: { "admin-power": "warning", upgradeability: "ok" },
+    expect: { "admin-power": "warning", upgradeability: "ok", "authority-depth": "ok" },
   },
 ];
 
