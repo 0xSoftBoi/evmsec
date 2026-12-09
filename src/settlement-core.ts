@@ -119,5 +119,10 @@ export function classify(
 
   if (opts.identityVerified === false) {
     warnings.push("delivery transfer observed, but protocol fill/message identity was not verified");
-  }\n  return {\n    status: anomalies.length ? "anomaly" : opts.identityVerified === false ? "unverified" : "settled",\n    anomalies,\n    warnings,\n  };
+  }
+  return {
+    status: anomalies.length ? "anomaly" : opts.identityVerified === false ? "unverified" : "settled",
+    anomalies,
+    warnings,
+  };
 }
