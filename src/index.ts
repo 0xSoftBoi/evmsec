@@ -17,6 +17,7 @@ import { auditBridge } from "./commands/audit-bridge.js";
 import { authority } from "./commands/authority.js";
 import { delegationSafety } from "./commands/delegation-safety.js";
 import { codehash } from "./commands/codehash.js";
+import { mintTripwire } from "./commands/mint-tripwire.js";
 import { deps } from "./commands/deps.js";
 import { serve } from "./commands/serve.js";
 
@@ -37,6 +38,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   settlement,
   "pq-readiness": pqReadiness,
   "mint-authority": mintAuthority,
+  "mint-tripwire": mintTripwire,
   "pause-guardian": pauseGuardian,
   "freeze-authority": freezeAuthority,
   "message-proof": messageProof,
@@ -78,6 +80,10 @@ commands:
                                   privileged-role graph (every AccessControl role)
   mint-authority <token>        can the wrapped supply be inflated, and by whom?
                                   (mint entrypoints + owner/MINTER_ROLE + cap)
+  mint-tripwire <token>         push-based unauthorized-mint detection: scan
+                                  Transfer-from-zero events (or --watch them)
+                                  and classify each mint against the authorized
+                                  minters — unauthorized or past-cap is critical
   pause-guardian <token>        can transfers be frozen, are they now, and who
                                   holds the pause key? (owner/PAUSER_ROLE)
   freeze-authority <token>      can an individual holder be frozen/seized, and
@@ -132,6 +138,8 @@ examples:
   evmsec admin-power 0xProxy --chain ethereum --min-delay 48
   evmsec authority-depth 0xContract --chain ethereum --json
   evmsec mint-authority 0xWrappedToken --chain polygon --json
+  evmsec mint-tripwire 0xWrappedToken --chain polygon --scan-blocks 1000
+  evmsec mint-tripwire 0xWrappedToken --watch --interval 60 --webhook https://…
   evmsec pause-guardian 0xWrappedToken --chain polygon
   evmsec freeze-authority 0xUSDC --chain ethereum
   evmsec oracle-hygiene 0xFeed --chain ethereum --heartbeat 3600
