@@ -8,6 +8,7 @@ import {
   isDelegationDesignator,
   parseDelegation,
 } from "./delegation-core.js";
+import { codehashOf, entryForAddress } from "./codehash-core.js";
 
 const UNKNOWN_DELEGATE = "0x1111111111111111111111111111111111111111";
 const UNKNOWN_CODE = `0xef0100${UNKNOWN_DELEGATE.slice(2)}`;
@@ -124,26 +125,78 @@ test("classifyDelegation: delegate with no code on this chain is elevated, not c
 });
 
 test("classifyDelegation: known audited delegate with code on this chain is ok", () => {
-  const v = classifyDelegation({ code: KNOWN_CODE, delegateCode: DELEGATE_CONTRACT_CODE });
+  // "Known" is codehash-backed: the delegate code's hash must match the
+  // bundled allowlist entry for MetaMask's framework — pass the real hash
+  // (a fake code sample can never hash to it).
+  const metamaskHash = entryForAddress(KNOWN_DELEGATE)!.codehash;
+  const v = classifyDelegation({
+    code: KNOWN_CODE,
+    delegateCode: DELEGATE_CONTRACT_CODE,
+    delegateCodehash: metamaskHash,
+  });
   assert.equal(v.kind, "delegated-known");
   assert.equal(v.risk, "info");
   assert.equal(v.fail, false);
   assert.equal(v.knownName, "MetaMask Delegation Framework");
+  assert.equal(v.codehashMatch, "address-and-hash");
+  assert.equal(v.delegateCodehash, metamaskHash);
+});
+
+test("classifyDelegation: same bytecode at a fresh address is known by codehash", () => {
+  // The address is not a canonical deployment, but the codehash matches
+  // Ambire's vetted bytecode — the implementation, redeployed.
+  const ambireHash = entryForAddress("0x5A7FC11397E9a8AD41BF10bf13F22B0a63f96f6d")!.codehash;
+  const v = classifyDelegation({
+    code: UNKNOWN_CODE,
+    delegateCode: DELEGATE_CONTRACT_CODE,
+    delegateCodehash: ambireHash,
+  });
+  assert.equal(v.kind, "delegated-known");
+  assert.equal(v.knownName, "Ambire");
+  assert.equal(v.codehashMatch, "hash-only");
+  assert.equal(v.fail, false);
+});
+
+test("classifyDelegation: known address with a mismatched codehash is critical", () => {
+  // The canonical address running different bytecode — the redeploy attack
+  // a codehash exists to catch. An address-only match would pass it.
+  const v = classifyDelegation({
+    code: KNOWN_CODE,
+    delegateCode: DELEGATE_CONTRACT_CODE,
+    delegateCodehash: codehashOf(DELEGATE_CONTRACT_CODE),
+  });
+  assert.equal(v.kind, "delegated-mismatch");
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+  assert.equal(v.knownName, "MetaMask Delegation Framework");
+  assert.equal(v.codehashMatch, "mismatch");
 });
 
 test("classifyDelegation: known delegate with no code on this chain is not 'known' here", () => {
-  // The allowlist is address-based; if the implementation isn't deployed on
-  // this chain, nothing executes here — but the delegation may be live elsewhere.
+  // If the implementation isn't deployed on this chain, nothing executes
+  // here — but the delegation may be live elsewhere.
   const v = classifyDelegation({ code: KNOWN_CODE, delegateCode: "0x" });
   assert.equal(v.kind, "delegated-eoa");
   assert.equal(v.fail, false);
 });
 
 test("classifyDelegation: a caller-supplied known list overrides the bundled one", () => {
+  const hash = codehashOf(DELEGATE_CONTRACT_CODE);
   const v = classifyDelegation({
     code: UNKNOWN_CODE,
     delegateCode: DELEGATE_CONTRACT_CODE,
     knownDelegates: { [UNKNOWN_DELEGATE]: { name: "My vetted delegate", source: "https://example.com" } },
+    allowlist: {
+      [hash]: {
+        name: "My vetted delegate",
+        kind: "7702-delegate",
+        codehash: hash,
+        referenceAddress: UNKNOWN_DELEGATE,
+        source: "https://example.com",
+        verifiedAtBlock: 0,
+        verifiedAt: "",
+      },
+    },
   });
   assert.equal(v.kind, "delegated-known");
   assert.equal(v.knownName, "My vetted delegate");

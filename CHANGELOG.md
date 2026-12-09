@@ -8,6 +8,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Codehash allowlist — `codehash <address>` + shared primitive.**
+  Asserts a target's `extcodehash` (keccak256 of runtime code) against a
+  bundled allowlist (`src/data/known-codehashes.ts`, 13 entries: canonical
+  Safe singletons v1.0.0 / v1.2.0 / v1.3.0 / v1.3.0 L2 / v1.4.1 / v1.4.1 L2,
+  the Safe proxy for the v1.3.0 singleton, and the six audited EIP-7702
+  delegates) or a user file (`--allowlist path`, merged over the bundle;
+  the runner's `--allowlist` flag is available on every check command).
+  Unknown contract code fails CI (critical — the assertion failed); a match
+  exits 0; an EOA has no code to match and a 7702 designator is skipped with
+  a pointer to `delegation-safety`. Deliberately not an `audit`-family
+  check — "not in a 13-entry allowlist" is the normal state of most
+  contracts. The wire-ins are where it earns its keep: `delegation-safety`'s
+  known verdict is now codehash-backed (an address-known/codehash-mismatch is
+  a new `delegated-mismatch` critical, and the same bytecode at a fresh
+  address is known by hash), and `authority-depth` verifies the Safe
+  singleton's codehash (resolved via the proxy's slot-0 masterCopy; a
+  canonical singleton is named in the evidence, an unknown one reads
+  elevated). Every bundled codehash was read live from its reference address
+  on mainnet (blocks 26,594,188 / 26,594,194, 2026-12-09) before bundling,
+  with the primary source cited per entry. Pure logic in
+  `src/codehash-core.ts` (unit-tested, incl. allowlist-file parsing and a
+  consistency test pinning the six delegate entries to
+  `delegation-core.ts`'s known list). Live-validated 2026-12-09: the v1.3.0
+  singleton and Ethena's former admin Safe proxy read known (exit 0);
+  USDC's proxy reads unknown (exit 1) and known again through a user
+  allowlist file; vitalik.eth's delegate codehash matches Ambire
+  (`address-and-hash`); Ethena's Safe resolves to the canonical v1.3.0
+  singleton in `authority-depth`. Gap: no v1.4.1 Safe proxy entry — no known
+  v1.4.1 proxy address was available to verify live, so none was bundled
+  from derivation.
+
 - **Drift / baseline track — `authority` extended with guard, native
   balance, block number, role fingerprint, balance-drain tripwire, and
   `--update-baseline`.** Snapshots now record the Safe guard (read via

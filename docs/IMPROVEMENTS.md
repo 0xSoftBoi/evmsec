@@ -106,8 +106,10 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
    primary source (the address it names as an Inferno drainer is the address
    ethereum.org lists as MetaMask's audited delegation framework), so a
    denylist ships only when an entry is verified against a non-conflicting
-   primary source; and a codehash exact-match check on the delegate (item 4
-   below) would strengthen "known" beyond an address match.
+   primary source. "Known" is now codehash-backed (item 4, shipped
+   2026-12-09): the delegate's codehash must match the bundled allowlist
+   entry, an address-known/codehash-mismatch is critical, and the same
+   bytecode at a fresh address is known by hash.
 
 3. **Drift / baseline track** — ✅ **shipped** as the `authority` track
    (snapshot/check/watch, see `authority-watch-core.ts` + `drift-core.ts`,
@@ -140,9 +142,35 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
    end-to-end (archive `eth_getLogs` refused on the public RPC) — covered
    by offline tests.
 
-4. **codehash exact-match allowlist** — a small shared primitive: assert a
-   contract's `extcodehash` matches a known-good value. Underpins "this Safe is
-   the canonical Gnosis singleton" and "this 7702 delegate is a vetted target."
+4. **codehash exact-match allowlist** — ✅ **shipped** as `codehash
+   <address>` (see `codehash-core.ts`, `checks/codehash.ts`,
+   `commands/codehash.ts`, `data/known-codehashes.ts`): a shared primitive
+   asserting a contract's `extcodehash` (keccak256 of runtime code) matches a
+   known-good value. The bundled allowlist has 13 entries — canonical Safe
+   singletons (v1.0.0, v1.2.0, v1.3.0, v1.3.0 L2, v1.4.1, v1.4.1 L2), the
+   Safe proxy (masterCopy v1.3.0), and the six audited EIP-7702 delegates —
+   each codehash read live from its reference address on mainnet (blocks
+   26,594,188 / 26,594,194, 2026-12-09) before bundling, with the reference
+   address's primary source cited per entry. A user file (`--allowlist`,
+   parsed by `parseAllowlistFile`, merged over the bundle) pins a team's own
+   known bytecode. It is deliberately NOT an `audit`-family check — "not in
+   a 13-entry allowlist" is the normal state of most contracts — but it
+   backs two verdicts that matter: `delegation-safety`'s known verdict is
+   now codehash-backed (an address-known/codehash-mismatch is critical — the
+   redeploy attack the primitive exists to catch; a same-bytecode fresh
+   deployment is known by hash), and `authority-depth` verifies the Safe
+   singleton's codehash (resolved via the proxy's slot-0 masterCopy;
+   canonical singleton named, unknown reads elevated). EOAs have no code to
+   match (exit 1) and 7702 designators are skipped with a pointer to
+   `delegation-safety`. Live-validated 2026-12-09: v1.3.0 singleton and
+   Ethena's former admin Safe proxy read known (exit 0); USDC's proxy reads
+   unknown (exit 1) and known again via a user allowlist; vitalik.eth's
+   delegate codehash matches Ambire (`address-and-hash`). Honest limits: no
+   v1.4.1 Safe proxy entry was verified (no known v1.4.1 proxy address was
+   available to read live — recorded as a gap, not bundled from derivation);
+   the bundled list is mainnet-verified bytecode, so the same bytecode on
+   another chain matches by hash, but each entry's live check ran on
+   mainnet — the chain is stated in the output.
 
 ## Distribution
 

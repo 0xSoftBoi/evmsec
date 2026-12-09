@@ -152,10 +152,17 @@ reported elevated with its address, not vouched for. Pure logic in
 `authority-depth-core.ts` is unit-tested; readers (`probeSafeDepth`,
 `readRoleGraph`) in `src/checks/onchain.ts` are covered by deterministic
 fake-provider tests; the six incident fixtures were re-captured live with
-`authority-depth: ok` recorded. Still open (tracked in
-[docs/IMPROVEMENTS.md](./docs/IMPROVEMENTS.md)): a codehash exact-match
-allowlist primitive (verify a Safe is the canonical singleton, a 7702
-delegate is a known target).
+`authority-depth: ok` recorded. ✅ **Codehash allowlist — shipped.**
+`codehash <address>` asserts a target's `extcodehash` against the bundled
+allowlist (13 entries: canonical Safe singletons, the Safe proxy, the six
+audited 7702 delegates — each verified live on mainnet before bundling),
+with `--allowlist` for user-pinned bytecode. It backs the two verdicts
+above: `delegation-safety`'s known verdict is now codehash-backed (an
+address-known/codehash-mismatch is critical), and `authority-depth`
+verifies the Safe singleton's codehash (canonical singleton named in the
+evidence; unknown reads elevated). See `codehash-core.ts`,
+`data/known-codehashes.ts`, and [docs/IMPROVEMENTS.md](./docs/IMPROVEMENTS.md)
+item 4.
 
 ---
 

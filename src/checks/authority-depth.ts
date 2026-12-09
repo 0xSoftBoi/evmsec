@@ -1,8 +1,9 @@
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
+import { codehashOf, lookupCodehash } from "../codehash-core.js";
 import { isDelegationDesignator } from "../delegation-core.js";
 import { classifyAuthorityDepth } from "../authority-depth-core.js";
-import { probeSafeDepth, readRoleGraph, resolveAuthority } from "./onchain.js";
-import { addressKind } from "../lib.js";
+import { probeSafeDepth, readRoleGraph, resolveAuthority, resolveSafeSingleton } from "./onchain.js";
+import { addressKind, withRetry } from "../lib.js";
 
 /**
  * Authority depth — the two directions `admin-power` does not look:
@@ -19,7 +20,11 @@ import { addressKind } from "../lib.js";
  * A Safe module or guard reads `elevated` (warning), never critical on its
  * own — evmsec keeps no known-module allowlist, so a module is reported
  * with its address, not vouched for. A role held by an EOA, or with a
- * single member, is `critical` (fail) — a single point of control.
+ * single member, is `critical` (fail) — a single point of control. The
+ * Safe's singleton is also verified against the codehash allowlist: a
+ * canonical singleton is named in the evidence, an unknown one reads
+ * elevated (the Safe may run a custom or older singleton — verify it
+ * against source; it is not condemned, and it does not fail CI on its own).
  */
 export const authorityDepthCheck: Check = {
   id: "authority-depth",
@@ -27,7 +32,7 @@ export const authorityDepthCheck: Check = {
   applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
-    const { provider, target } = ctx;
+    const { provider, target, opts } = ctx;
 
     // Safe depth: the target itself if it is a Safe, else its resolved authority.
     let safeAddress: string | null = null;
@@ -39,6 +44,25 @@ export const authorityDepthCheck: Check = {
       if (authority !== null && !/^0x0+$/i.test(authority) && (await addressKind(provider, authority)) === "contract") {
         depth = await probeSafeDepth(provider, authority);
         if (depth) safeAddress = authority;
+      }
+    }
+
+    // Singleton codehash: what implementation does this Safe actually run?
+    // The proxy's slot 0 holds the masterCopy; the singleton's own codehash
+    // is checked the same way when the target IS the singleton.
+    let singleton: string | null = null;
+    let singletonName: string | null = null;
+    let singletonUnknown = false;
+    if (safeAddress) {
+      singleton = await resolveSafeSingleton(provider, safeAddress);
+      const implAddress = singleton ?? safeAddress;
+      try {
+        const implCode = await withRetry(() => provider.getCode(implAddress), { label: "getCode singleton" });
+        const entry = implCode === "0x" ? null : lookupCodehash(codehashOf(implCode), opts.allowlist);
+        if (entry && entry.kind === "safe-singleton") singletonName = entry.name;
+        else singletonUnknown = true;
+      } catch {
+        singletonUnknown = true;
       }
     }
 
@@ -61,10 +85,16 @@ export const authorityDepthCheck: Check = {
       safe: safeAddress ?? "none (neither target nor authority is a Safe)",
       modules: depth ? depth.modules.length : "—",
       guard: depth ? (depth.guard ?? "none") : "—",
+      singleton: singletonName ?? singleton ?? "—",
       roles: graph.accessControl ? graph.roles.length : "none detected",
     };
 
     const notes: string[] = [];
+    if (singletonName) notes.push(`singleton is the canonical ${singletonName} (codehash match)`);
+    else if (singletonUnknown)
+      notes.push(
+        `singleton ${singleton ?? safeAddress} codehash is not in the allowlist — this Safe may run a custom or older singleton; verify it against source before trusting it (try \`evmsec codehash ${singleton ?? safeAddress}\`)`,
+      );
     if (depth && depth.modules.length > 0)
       for (const m of depth.modules)
         notes.push(`enabled module: ${m} — can execute from the Safe without meeting the threshold`);
@@ -92,10 +122,15 @@ export const authorityDepthCheck: Check = {
       );
     }
 
+    // An unknown singleton is a warning, never a pass and never a failure:
+    // a custom or older singleton is unverified, not condemned.
+    let severity = verdictToSeverity(verdict);
+    if (singletonUnknown && severity === "ok") severity = "warning";
+
     return report({
       id: this.id,
       title: this.title,
-      severity: verdictToSeverity(verdict),
+      severity,
       summary: verdict.summary,
       evidence,
       notes,

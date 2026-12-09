@@ -15,6 +15,7 @@
  */
 
 import { ChainConfig } from "./config.js";
+import { CodehashAllowlist } from "./codehash-core.js";
 import { addrLink, getProvider } from "./lib.js";
 
 export type Provider = ReturnType<typeof getProvider>;
@@ -54,6 +55,12 @@ export interface CheckOptions {
   sourcify?: string;
   /** severity at or above which the process exits non-zero. Default "critical". */
   failOn: Severity;
+  /**
+   * Codehash allowlist in force (bundled list merged with `--allowlist`, if
+   * given). Absent means "use the bundled list" — checks that consult it
+   * fall back to `KNOWN_CODEHASHES` themselves.
+   */
+  allowlist?: CodehashAllowlist;
 }
 
 export interface CheckContext {

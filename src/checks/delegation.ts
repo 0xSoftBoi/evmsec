@@ -15,7 +15,7 @@ export const delegationCheck: Check = {
   applies: (ctx) => ctx.code === "0x" || isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
-    const { provider, code } = ctx;
+    const { provider, code, opts } = ctx;
     const parsed = parseDelegation(code);
 
     let delegateCode: string | null | undefined;
@@ -25,7 +25,7 @@ export const delegationCheck: Check = {
       });
     }
 
-    const verdict = classifyDelegation({ code, delegateCode });
+    const verdict = classifyDelegation({ code, delegateCode, allowlist: opts.allowlist });
 
     const severity: Severity = verdict.fail ? "critical" : verdict.risk === "elevated" ? "warning" : "ok";
 
@@ -34,6 +34,8 @@ export const delegationCheck: Check = {
       delegate: verdict.delegate ?? null,
     };
     if (verdict.knownName) evidence.implementation = verdict.knownName;
+    if (verdict.delegateCodehash) evidence.delegateCodehash = verdict.delegateCodehash;
+    if (verdict.codehashMatch) evidence.codehashMatch = verdict.codehashMatch;
 
     const notes = [
       "delegation is per-chain: a chain-id-0 authorization applies on every EIP-7702 chain, so check the other chains this account uses.",
@@ -42,9 +44,13 @@ export const delegationCheck: Check = {
       notes.push(
         "revoke inside your wallet by authorizing the zero address — and if you did not set this delegation up yourself, treat the key as exposed and move funds to a fresh account; removing the delegation alone does not help while an attacker has the key.",
       );
+    if (verdict.kind === "delegated-mismatch")
+      notes.push(
+        "the address is right but the bytecode is not — revoke the delegation (authorize the zero address) and move funds to a fresh account; do not re-delegate to this address until its code matches the vetted implementation again.",
+      );
     if (verdict.kind === "delegated-known")
       notes.push(
-        "known means audited and named by ethereum.org, not safe for this account — confirm it is the implementation your wallet set up, and check whether it is an upgradeable proxy.",
+        "known means audited and named by ethereum.org, with its codehash matching the vetted bytecode — not safe for this account: confirm it is the implementation your wallet set up, and check whether it is an upgradeable proxy.",
       );
 
     return report({ id: this.id, title: this.title, severity, summary: verdict.summary, evidence, notes });

@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AbiCoder, JsonRpcProvider, Network, id } from "ethers";
-import { captureAuthoritySnapshot, probeSafeDepth, readSafeComposition } from "./checks/onchain.js";
+import {
+  captureAuthoritySnapshot,
+  probeSafeDepth,
+  readSafeComposition,
+  resolveSafeSingleton,
+} from "./checks/onchain.js";
 
 /**
  * Deterministic tests for the Safe composition reader and the snapshot
@@ -293,4 +298,31 @@ test("captureAuthoritySnapshot: unknown when code is unreadable", async () => {
   const s = await captureAuthoritySnapshot(new Broken(codes([])) as never, "ethereum", PLAIN, "broken");
   assert.equal(s.kind, "unknown");
   assert.equal(s.codehash, "unreadable");
+});
+
+const SINGLETON = "0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552";
+
+test("resolveSafeSingleton: slot 0 masterCopy, zero slot, and unreadable slot", async () => {
+  const word = (addr: string): string => "0x" + "00".repeat(12) + addr.slice(2).toLowerCase();
+  class SlotProvider extends FakeProvider {
+    constructor(private slotWord: string | null) {
+      super(codes([]));
+    }
+    override async getStorage(): Promise<string> {
+      if (this.slotWord === null) throw new Error("rpc down");
+      return this.slotWord;
+    }
+  }
+  // Proxy: slot 0 holds the v1.3.0 singleton.
+  assert.equal(
+    await resolveSafeSingleton(new SlotProvider(word(SINGLETON)) as never, SAFE),
+    "0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552",
+  );
+  // Zero slot: no masterCopy recorded.
+  assert.equal(
+    await resolveSafeSingleton(new SlotProvider(word("0x0000000000000000000000000000000000000000")) as never, SAFE),
+    null,
+  );
+  // Unreadable slot: unknown, never a made-up address.
+  assert.equal(await resolveSafeSingleton(new SlotProvider(null) as never, SAFE), null);
 });
