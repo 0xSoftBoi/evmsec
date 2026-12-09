@@ -1,7 +1,7 @@
 import { Check, CheckContext, CheckReport, Severity, report } from "../check.js";
 import { addressKind } from "../lib.js";
 import { classifyAuthority } from "../authority-core.js";
-import { probeSafe, probeTimelock, resolveAuthority } from "./onchain.js";
+import { probeTimelock, readSafeComposition, resolveAuthority } from "./onchain.js";
 
 /**
  * Not just *who* controls a contract, but *what kind* of authority it is — the
@@ -19,15 +19,17 @@ export const authorityCheck: Check = {
 
     let isZero = false;
     let isEoa: boolean | undefined;
-    let safe: Awaited<ReturnType<typeof probeSafe>> = null;
+    let safe: { threshold: number; owners: number } | null = null;
+    let safeComposition: Awaited<ReturnType<typeof readSafeComposition>> = null;
     let delaySec: number | null = null;
     if (authority !== null) {
       isZero = /^0x0+$/i.test(authority);
       if (!isZero) {
         isEoa = (await addressKind(provider, authority)) === "eoa";
         if (!isEoa) {
-          safe = await probeSafe(provider, authority);
-          if (!safe) delaySec = await probeTimelock(provider, authority);
+          safeComposition = await readSafeComposition(provider, authority);
+          if (safeComposition) safe = { threshold: safeComposition.threshold, owners: safeComposition.owners.length };
+          else delaySec = await probeTimelock(provider, authority);
         }
       }
     }
@@ -43,6 +45,11 @@ export const authorityCheck: Check = {
 
     const evidence: CheckReport["evidence"] = { authority: authority ?? null, kind: verdict.kind };
     if (safe) evidence.multisig = `${safe.threshold}-of-${safe.owners}`;
+    if (safeComposition) {
+      evidence["safe modules status"] = safeComposition.modulesStatus;
+      evidence["enabled safe modules"] =
+        safeComposition.modulesStatus === "complete" ? safeComposition.modules.join(", ") || "none" : null;
+    }
     if (delaySec !== null) evidence["timelock delay"] = `${delaySec}s`;
 
     // "unknown" = we could not resolve a controller via the two patterns this
@@ -53,15 +60,26 @@ export const authorityCheck: Check = {
     // a Compound-style `admin()` that this check does not resolve. Expect it on
     // many well-run contracts (Curve, Frax, Balancer all land here). Renounced
     // (zero address) is a clean ok.
+    const moduleRisk =
+      safeComposition !== null &&
+      (safeComposition.modules.length > 0 || safeComposition.modulesStatus !== "complete");
     const severity: Severity = verdict.fail
       ? "critical"
-      : verdict.risk === "elevated" || verdict.kind === "unknown"
+      : verdict.risk === "elevated" || verdict.kind === "unknown" || moduleRisk
         ? "warning"
         : "ok";
 
     const notes = [
       "confirm the full privileged-role set against source — this resolves at most one controlling authority.",
     ];
+    if (safeComposition && safeComposition.modules.length > 0)
+      notes.push(
+        "enabled Safe modules are independent execution paths that can bypass the owner threshold; review every module and its permissions.",
+      );
+    if (safeComposition && safeComposition.modulesStatus !== "complete")
+      notes.push(
+        "Safe module enumeration was not complete. The module list is unknown, not empty; do not treat this authority assessment as complete.",
+      );
     if (verdict.kind === "unknown")
       notes.push(
         "NOT ASSESSED — no EIP-1967 admin or owner() found. Could be immutable/renounced, or DAO/AccessControl/custom governance this check doesn't resolve. Inspect manually; don't read this as a confirmed risk.",
