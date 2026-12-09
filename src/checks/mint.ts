@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { ROLES, addressKind, enumerateRoleHolders, withRetry } from "../lib.js";
 import { OwnerKind, RoleHolder, classifyMintAuthority, classifyMintSurface } from "../mint-authority-core.js";
 import { readCap, resolveImplementation, resolveRoleHolder } from "./onchain.js";
@@ -11,7 +12,7 @@ import { readCap, resolveImplementation, resolveRoleHolder } from "./onchain.js"
 export const mintAuthorityCheck: Check = {
   id: "mint-authority",
   title: "Mint authority",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target, code } = ctx;

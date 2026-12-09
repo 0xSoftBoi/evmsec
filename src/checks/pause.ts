@@ -1,4 +1,5 @@
 import { Contract } from "ethers";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
 import { ROLES, addressKind, enumerateRoleHolders, withRetry } from "../lib.js";
 import { OwnerKind, RoleHolder } from "../mint-authority-core.js";
@@ -15,7 +16,7 @@ const PAUSED_ABI = ["function paused() view returns (bool)"];
 export const pauseGuardianCheck: Check = {
   id: "pause-guardian",
   title: "Pause guardian",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target, code } = ctx;

@@ -1,4 +1,5 @@
 import { Check, CheckContext, CheckReport, report, verdictToSeverity } from "../check.js";
+import { isDelegationDesignator } from "../delegation-core.js";
 import { withRetry } from "../lib.js";
 import { RoleHolder } from "../mint-authority-core.js";
 import { classifyFreezeAuthority, classifyFreezeSurface } from "../freeze-core.js";
@@ -13,7 +14,7 @@ import { resolveImplementation, resolveRoleHolder } from "./onchain.js";
 export const freezeAuthorityCheck: Check = {
   id: "freeze-authority",
   title: "Freeze authority",
-  applies: (ctx) => ctx.code !== "0x",
+  applies: (ctx) => ctx.code !== "0x" && !isDelegationDesignator(ctx.code),
 
   async assess(ctx: CheckContext): Promise<CheckReport> {
     const { provider, target, code } = ctx;
