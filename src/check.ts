@@ -56,7 +56,9 @@ export interface CheckOptions {
   /**
    * Etherscan API key for the verification-status fallback
    * (`--etherscan-api-key`); wins over `ETHERSCAN_API_KEY`. Never logged —
-   * it is only ever interpolated into the Etherscan request URL.
+   * it is only ever interpolated into the Etherscan request URL. Prefer the
+   * env var: a key passed as a CLI argument lands in shell history and the
+   * process list, and `npm run` prints it in npm logs.
    */
   etherscanApiKey?: string;
   /** severity at or above which the process exits non-zero. Default "critical". */

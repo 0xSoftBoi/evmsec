@@ -240,7 +240,7 @@ test("verification: Sourcify down + Etherscan verified → ok, provider ethersca
   }
 });
 
-test("verification: Etherscan HTTP 500 → unreachable, Sourcify's no-match still decides", async () => {
+test("verification: Etherscan HTTP 500 → unreachable, verdict unknown (fallback incomplete)", async () => {
   const restore = stubFetch((url) => {
     if (url.includes("sourcify.dev")) return sourcify404(url);
     if (url.includes("api.etherscan.io")) return etherscanBody({}, 500);
@@ -249,7 +249,83 @@ test("verification: Etherscan HTTP 500 → unreachable, Sourcify's no-match stil
   try {
     await withEnv("k", async () => {
       const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
-      assert.equal(rep.severity, "critical"); // Sourcify reachable + no match
+      // Previously this read "critical" on Sourcify's no-match alone — but the
+      // fallback was attempted and failed, so Etherscan might hold the source.
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
+      assert.equal(rep.evidence.etherscan, "unreachable");
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("verification: malformed Etherscan status-1 (missing result) → unreachable, unknown", async () => {
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) return sourcify404(url);
+    if (url.includes("api.etherscan.io")) return etherscanBody({ status: "1" });
+    return undefined;
+  });
+  try {
+    await withEnv("k", async () => {
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
+      assert.equal(rep.evidence.etherscan, "unreachable");
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("verification: malformed Etherscan status-1 (empty result array) → unreachable, unknown", async () => {
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) return sourcify404(url);
+    if (url.includes("api.etherscan.io")) return etherscanBody({ status: "1", result: [] });
+    return undefined;
+  });
+  try {
+    await withEnv("k", async () => {
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
+      assert.equal(rep.evidence.etherscan, "unreachable");
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("verification: malformed Etherscan status-1 (SourceCode not a string) → unreachable, unknown", async () => {
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) return sourcify404(url);
+    if (url.includes("api.etherscan.io")) return etherscanBody({ status: "1", result: [{ SourceCode: ["text"] }] });
+    return undefined;
+  });
+  try {
+    await withEnv("k", async () => {
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
+      // Previously a non-string SourceCode with a length read as "verified".
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
+      assert.equal(rep.evidence.etherscan, "unreachable");
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("verification: malformed Etherscan status-1 (row without SourceCode) → unreachable, unknown", async () => {
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) throw new Error("sourcify down");
+    if (url.includes("api.etherscan.io")) return etherscanBody({ status: "1", result: [{}] });
+    return undefined;
+  });
+  try {
+    await withEnv("k", async () => {
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
       assert.equal(rep.evidence.etherscan, "unreachable");
     });
   } finally {

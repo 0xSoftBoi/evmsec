@@ -87,6 +87,14 @@ export function loadAllowlist(path: string): Record<string, import("../codehash-
 
 export async function runChecks(checks: Check[], args: string[], usage: string): Promise<void> {
   const p = parse(args, usage);
+  if (p.etherscanApiKey) {
+    // A key passed as an argument lands in shell history and the process list,
+    // and `npm run` prints the full command (key included) in npm logs. The
+    // flag stays for one-off local runs, but the env var is the safe default.
+    console.error(
+      "warning: --etherscan-api-key exposes the key in shell history and the process list (and in npm logs under `npm run`); prefer ETHERSCAN_API_KEY, especially in CI or on shared hosts.",
+    );
+  }
   const c = chain(p.chainKey);
   const provider = getProvider(c);
   const target = requireAddress(p.address);
@@ -147,7 +155,7 @@ interface Parsed {
   failOn: Severity;
 }
 
-function parse(args: string[], usage: string): Parsed {
+export function parse(args: string[], usage: string): Parsed {
   let address: string | undefined;
   let chainKey = "ethereum";
   let json = false;
@@ -177,7 +185,10 @@ function parse(args: string[], usage: string): Parsed {
       sourcify = args[++i];
     } else if (a === "--etherscan-api-key") {
       const next = args[i + 1];
-      if (next === undefined || next.startsWith("-"))
+      // A blank value must fail loudly here: without this, an empty flag value
+      // would silently fall through to ETHERSCAN_API_KEY downstream, and the
+      // error message above would not match the behavior.
+      if (next === undefined || next.trim() === "" || next.startsWith("-"))
         throw new Error("--etherscan-api-key requires a key (or set ETHERSCAN_API_KEY)");
       etherscanApiKey = args[++i];
     } else if (a === "--allowlist") {

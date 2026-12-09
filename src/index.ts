@@ -149,7 +149,9 @@ examples:
   evmsec oracle-hygiene 0xFeed --chain ethereum --compare 0xSecondFeed --max-deviation-pct 2
   evmsec compiler-bugs 0xContract --chain ethereum --json
   evmsec verification-status 0xContract --chain ethereum
-  evmsec verification-status 0xContract --etherscan-api-key $ETHERSCAN_API_KEY
+    # ETHERSCAN_API_KEY in env enables the Etherscan fallback; prefer the
+    # env var over --etherscan-api-key, which exposes the key in shell
+    # history, the process list, and npm logs
   evmsec message-proof --layer hyperlane --chain base --id 0xMessageId
   evmsec message-proof --layer wormhole --chain ethereum --vaa 0x01000000... --json
   evmsec settlement --source-chain ethereum --intent-tx 0xOpen \\

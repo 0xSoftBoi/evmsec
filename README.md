@@ -754,22 +754,29 @@ it falls back to **Etherscan**'s multichain v2 API (`getsourcecode`, `chainid`
 taken from the `--chain` you ran for); a contract verified there reads `verified`
 — Etherscan only says source is published, so it never claims Sourcify's
 "exact" distinction — and provenance is shown as
-`verified by: sourcify | etherscan`. The fallback needs a key: pass
-`--etherscan-api-key <key>` (wins) or set `ETHERSCAN_API_KEY` (free at
-https://etherscan.io/apidashboard; one key works on every chain via V2). The
-key is only ever sent as the `apikey` query param Etherscan requires and is
-never logged or printed. With no key the fallback is skipped and the output
-says so. Only when a reachable provider says "not verified" and none says it
-is does the result read **unverified**. **Exit code is non-zero when no verified
-source is found.** With both providers unreachable it reads `unknown` (a
-network condition, not a verdict) and does _not_ fail CI — and an Etherscan
-error (`status: "0"`: invalid key, rate limit, unsupported chain) counts as
-unreachable, never as "unverified". Override Sourcify with `--sourcify <url>`;
-the HTTP timeout is `EVMSEC_HTTP_TIMEOUT_MS`. Pure classification
-(`verification-core.ts`) is unit-tested offline across every provider
-combination, and the Etherscan query path (`checks/verification.test.ts`,
-mocked `fetch`) covers flag/env precedence, the key never appearing in a
-report, and the error→unreachable mapping.
+`verified by: sourcify | etherscan`. The fallback needs a key: set
+`ETHERSCAN_API_KEY` (free at https://etherscan.io/apidashboard; one key
+works on every chain via V2), or pass `--etherscan-api-key <key>` (wins).
+Prefer the env var: a key passed as a CLI argument lands in shell history
+and the process list, and `npm run evmsec -- ...` prints the full command —
+key included — in npm logs, so use the flag only for one-off local runs.
+The key is only ever sent as the `apikey` query param Etherscan requires
+and is never logged or printed by evmsec itself. With no key the fallback
+is skipped and the output says so. The result reads **unverified** (exit
+code non-zero) only when a reachable provider says "not verified" _and_
+every provider that was consulted answered — Sourcify says no match and
+Etherscan either also says no match or was not consulted (no key). If a
+consulted provider's query failed — an Etherscan error (`status: "0"`:
+invalid key, rate limit, unsupported chain), a malformed Etherscan
+response, or an HTTP failure — the fallback is incomplete and the result
+reads `unknown` (a network/provider condition, not a verdict) and does
+_not_ fail CI. With both providers unreachable it likewise reads `unknown`.
+Override Sourcify with `--sourcify <url>`; the HTTP timeout is
+`EVMSEC_HTTP_TIMEOUT_MS`. Pure classification (`verification-core.ts`) is
+unit-tested offline across every provider combination, and the Etherscan
+query path (`checks/verification.test.ts`, mocked `fetch`) covers flag/env
+precedence, the key never appearing in a report, and the error→unreachable
+mapping.
 
 ### `settlement` — did the cross-chain intent actually get filled?
 
