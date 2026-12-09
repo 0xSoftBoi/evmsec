@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Interface, getAddress, keccak256, zeroPadValue } from "ethers";
+import { Interface, getAddress, zeroPadValue } from "ethers";
 import { across } from "./across.js";
 
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
