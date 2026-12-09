@@ -17,6 +17,7 @@ const ABI = [
 ];
 const iface = new Interface(ABI);
 const ADDR = "0x000000000000000000000000000000000000aCC0";
+process.env.EVMSEC_ACROSS_SPOKE_POOL_137 = ADDR;
 
 function modernLog() {
   const { data, topics } = iface.encodeEventLog("FundsDeposited", [
@@ -150,4 +151,25 @@ test("across.parseFill: rejects a different message hash", () => {
     { address: ADDR, topics: fill.topics, data: fill.data },
   ];
   assert.equal(across.parseFill(logs, parsed!)[0].identityVerified, false);
+});
+
+test("across.parseFill: rejects an event from an unconfigured emitter", () => {
+  const order = across.parseIntent([modernLog()], { srcChainId: 1 });
+  assert.ok(order);
+  const logs = modernFillLogs().map((log) => ({ ...log, address: "0x000000000000000000000000000000000000dEaD" }));
+  assert.equal(across.parseFill(logs, order!)[0].identityVerified, false);
+});
+
+test("across.parseFill: missing configured destination SpokePool fails closed", () => {
+  const order = across.parseIntent([modernLog()], { srcChainId: 1 });
+  assert.ok(order);
+  const key = "EVMSEC_ACROSS_SPOKE_POOL_137";
+  const previous = process.env[key];
+  delete process.env[key];
+  try {
+    assert.equal(across.parseFill(modernFillLogs(), order!)[0].identityVerified, false);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
 });
