@@ -68,7 +68,7 @@ export async function assessFinality(
     settlementFinality: "not-assessed" as const,
   };
 
-  if (finalizedBlock !== null && finalizedBlock >= blockNumber) {
+  if (finalizedBlock !== null && finalizedBlock >= blockNumber && finalizedBlock <= headBlock && headBlock >= blockNumber) {
     return {
       ...common,
       status: "finalized",
