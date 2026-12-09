@@ -259,7 +259,7 @@ async function runDiagnose(
   }
 
   const d = diagnose({ amount: target.amount, deadline: order.fillDeadline, toRecipient: deliveries });
-  const mark = d.mode === "settled" ? "✓" : "✗";
+  const mark = d.mode === "delivery-complete" ? "✓" : "✗";
 
   if (json) {
     console.log(
@@ -290,7 +290,7 @@ async function runDiagnose(
     console.log();
   }
 
-  if (d.mode !== "settled") process.exitCode = 1;
+  if (d.mode !== "delivery-complete") process.exitCode = 1;
 }
 
 function resolveDestChain(destChainKey: string | undefined, outputs: ExpectedOutput[]): ChainConfig {
