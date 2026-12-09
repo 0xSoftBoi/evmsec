@@ -80,7 +80,7 @@ export const across: Protocol = {
     for (const log of logs) {
       const topic = log.topics[0];
       if (topic !== MODERN_FILL && topic !== LEGACY_FILL) continue;
-      if (getAddress(log.address) !== spokePoolAddress) continue;
+      if (log.address.toLowerCase() !== spokePoolAddress.toLowerCase()) continue;
       const parsed = iface.parseLog({ topics: [...log.topics], data: log.data });
       if (!parsed) continue;
       const a = parsed.args;
