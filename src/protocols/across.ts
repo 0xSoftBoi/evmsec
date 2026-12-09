@@ -69,9 +69,18 @@ export const across: Protocol = {
 
     let matchedFillEvent = false;
     const expected = order.outputs[0];
+    const configuredSpokePool = process.env[`EVMSEC_ACROSS_SPOKE_POOL_${expected.chainId}`];
+    if (!configuredSpokePool) return transfers;
+    let spokePoolAddress: string;
+    try {
+      spokePoolAddress = getAddress(configuredSpokePool);
+    } catch {
+      return transfers;
+    }
     for (const log of logs) {
       const topic = log.topics[0];
       if (topic !== MODERN_FILL && topic !== LEGACY_FILL) continue;
+      if (getAddress(log.address) !== spokePoolAddress) continue;
       const parsed = iface.parseLog({ topics: [...log.topics], data: log.data });
       if (!parsed) continue;
       const a = parsed.args;
