@@ -53,6 +53,12 @@ export interface CheckOptions {
   minDelaySec?: number;
   /** Sourcify server base URL override. */
   sourcify?: string;
+  /**
+   * Etherscan API key for the verification-status fallback
+   * (`--etherscan-api-key`); wins over `ETHERSCAN_API_KEY`. Never logged —
+   * it is only ever interpolated into the Etherscan request URL.
+   */
+  etherscanApiKey?: string;
   /** severity at or above which the process exits non-zero. Default "critical". */
   failOn: Severity;
   /**

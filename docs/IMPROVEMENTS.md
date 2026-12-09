@@ -66,8 +66,18 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
   their conditions and read elevated. See `compiler-core.ts`, `data/solc-bugs.ts`.
 - **`verification-status`** — queries Sourcify v2 and classifies the result as an
   exact match, a partial match, or unverified (fails CI); an unreachable provider
-  reads `unknown` rather than failing. See `verification-core.ts`. _Still open:_
-  an Etherscan V2 API fallback (needs a user-supplied key).
+  reads `unknown` rather than failing. See `verification-core.ts`. ✅ **Etherscan
+  V2 fallback shipped:** when Sourcify has no match, `getsourcecode` on the
+  unified `api.etherscan.io/v2/api` endpoint (with the run's `chainid`) can
+  still rescue the contract as `verified` — never "exact", since Etherscan
+  doesn't make Sourcify's metadata-match distinction. Key via
+  `--etherscan-api-key` (wins) or `ETHERSCAN_API_KEY`; with no key the
+  fallback is skipped with a note, and an Etherscan error (`status: "0"` —
+  invalid key, rate limit, unsupported chain) reads `unreachable`, never
+  "unverified". _Still open:_ a keyed live run of the Etherscan-verified
+  path (no key was available when this shipped — the keyed path is covered
+  by offline mocked-`fetch` tests, and the auth-failure→unknown mapping was
+  verified live against the real endpoint with a deliberately invalid key).
 - **`mint-tripwire`** — push-based unauthorized-mint detection (research
   report P2): scans `Transfer`-from-zero events over a bounded window
   (chunked for `getLogs` caps) and classifies each mint against the

@@ -8,6 +8,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Etherscan verification fallback, finished — `--etherscan-api-key`.**
+  The `verification-status` check already fell back to Etherscan's multichain
+  v2 API (`getsourcecode`) when Sourcify had no match, but only via an
+  undocumented `ETHERSCAN_API_KEY` env var, with no flag, no tests of the
+  query path, and no `.env.example` entry. This finishes it: a
+  `--etherscan-api-key <key>` flag on the shared check runner (so it works
+  on `verification-status` and `audit`), flag wins over the env var, the
+  key is only ever sent as Etherscan's `apikey` query param and never
+  logged or printed, and `.env.example` now documents it. A contract
+  verified on Etherscan reads `verified` — never "exact", since Etherscan
+  doesn't make Sourcify's metadata-match distinction — with provenance
+  (`verified by: etherscan`) in the output. With no key the fallback is
+  skipped with a note. Fixed in scope: an Etherscan error (`status: "0"` —
+  invalid key, rate limit, unsupported chain) used to be misread as
+  "unverified" (CI-failing); it now reads `unreachable` (unknown, no fail),
+  as does a malformed response. Pure classification was already tested;
+  the query path is now tested too (`src/checks/verification.test.ts`, 12
+  mocked-`fetch` tests: flag/env precedence, key never in a report,
+  `chainid` from the run's chain, error→unreachable mapping).
+  Live-validated 2026-12-09: USDC reads Sourcify partial match (exit 0,
+  Etherscan not consulted); with Sourcify forced unreachable, no key reads
+  unknown with the fallback-skipped note, and a deliberately invalid key
+  reads `etherscan: unreachable` / unknown (exit 0) against the real
+  endpoint; an unauthenticated V2 call confirms the endpoint is key-gated
+  (`status: "0"`, "Missing/Invalid API Key"). Gap: no keyed live run of
+  the Etherscan-verified path — no key was available; that path is covered
+  by the mocked tests.
 - **Codehash allowlist — `codehash <address>` + shared primitive.**
   Asserts a target's `extcodehash` (keccak256 of runtime code) against a
   bundled allowlist (`src/data/known-codehashes.ts`, 13 entries: canonical

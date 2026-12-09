@@ -93,6 +93,7 @@ export async function runChecks(checks: Check[], args: string[], usage: string):
   const opts: CheckOptions = {
     minDelaySec: p.minDelaySec,
     sourcify: p.sourcify,
+    etherscanApiKey: p.etherscanApiKey,
     failOn: p.failOn,
     allowlist: p.allowlistPath ? loadAllowlist(p.allowlistPath) : undefined,
   };
@@ -141,6 +142,7 @@ interface Parsed {
   sarif: boolean;
   minDelaySec?: number;
   sourcify?: string;
+  etherscanApiKey?: string;
   allowlistPath?: string;
   failOn: Severity;
 }
@@ -152,6 +154,7 @@ function parse(args: string[], usage: string): Parsed {
   let sarif = false;
   let minDelaySec: number | undefined;
   let sourcify: string | undefined;
+  let etherscanApiKey: string | undefined;
   let allowlistPath: string | undefined;
   let failOn: Severity = "critical";
 
@@ -172,6 +175,11 @@ function parse(args: string[], usage: string): Parsed {
       const next = args[i + 1];
       if (next === undefined || next.startsWith("-")) throw new Error("--sourcify requires a server URL");
       sourcify = args[++i];
+    } else if (a === "--etherscan-api-key") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("-"))
+        throw new Error("--etherscan-api-key requires a key (or set ETHERSCAN_API_KEY)");
+      etherscanApiKey = args[++i];
     } else if (a === "--allowlist") {
       const next = args[i + 1];
       if (next === undefined || next.startsWith("-")) throw new Error("--allowlist requires a file path");
@@ -184,5 +192,5 @@ function parse(args: string[], usage: string): Parsed {
   }
 
   if (!address) throw new Error(usage);
-  return { address, chainKey, json, sarif, minDelaySec, sourcify, allowlistPath, failOn };
+  return { address, chainKey, json, sarif, minDelaySec, sourcify, etherscanApiKey, allowlistPath, failOn };
 }
