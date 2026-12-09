@@ -109,13 +109,36 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
    primary source; and a codehash exact-match check on the delegate (item 4
    below) would strengthen "known" beyond an address match.
 
-3. **Drift / baseline track** — snapshot a contract's security-relevant state
-   (guardian set, validator/DVN set, bytecode codehash, admin) to a committed
-   baseline file and **diff on each run**, failing CI on unexpected drift. _Why:_
-   the snapshot-diff pattern catches silent privileged changes that point-in-time
-   checks miss; it's the cron-native complement to `solvency --watch`. Includes a
-   **balance-drain tripwire** (escrow balance dropping faster than a threshold)
-   and **bytecode-immutability** assertion.
+3. **Drift / baseline track** — ✅ **shipped** as the `authority` track
+   (snapshot/check/watch, see `authority-watch-core.ts` + `drift-core.ts`,
+   `commands/authority.ts`). It snapshots a contract's security-relevant
+   state to a committed baseline file and **diffs on each run**, failing CI
+   on unexpected drift — the cron-native complement to `solvency --watch`.
+   Snapshots record kind, codehash, block number, native balance, Safe
+   owners/threshold/modules/**guard**, timelock delay, and 7702 delegation;
+   with `--roles`, a fingerprint of the privileged-role graph. It includes
+   the **balance-drain tripwire** (a native-balance drop trips only past an
+   operator-supplied threshold — default ≥10%, optionally also an absolute
+   wei floor, both must hold; see `drift-core.ts`) and the
+   **bytecode-immutability** assertion (any codehash change fails, labelled
+   as such in the output). Re-baselining is deliberate only:
+   `check --update-baseline` prints the drift it accepts, rewrites the
+   file, and exits 0 — never automatic. Three honest limits: guardian/
+   validator sets have no single on-chain getter shared across bridges, so
+   no guardian probe is invented — a guardian-set change surfaces through
+   the authority it guards (owners/threshold/role fingerprint), and
+   `authority-depth` covers the role graph in full; the role fingerprint
+   needs archive `eth_getLogs`, so it is opt-in and an uncaptured
+   fingerprint is never diffed; and the tripwire watches the _native_
+   balance — a token (escrow) balance is `solvency`'s job, not this one.
+   Live-validated 2026-12-09 (block 26,593,656): Ethena's former admin Safe
+   (`0x3B0AAf…`, 5-of-10, guard `0x74abe780…`) and Ethena's 24h timelock
+   snapshot and check clean (exit 0); tampered baselines fail with exit 1
+   for a 90% balance drop, a changed codehash, and a changed guard; and
+   `--update-baseline` accepts a reviewed drift and re-checks clean. A
+   fully-enumerated live role-graph fingerprint was not validated
+   end-to-end (archive `eth_getLogs` refused on the public RPC) — covered
+   by offline tests.
 
 4. **codehash exact-match allowlist** — a small shared primitive: assert a
    contract's `extcodehash` matches a known-good value. Underpins "this Safe is
