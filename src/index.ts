@@ -93,7 +93,8 @@ commands:
                                   oracle count / single-source, 2nd-feed deviation)
   compiler-bugs <address>       was it built with a solc version that has a
                                   known compiler bug? (reads version from metadata)
-  verification-status <addr>    is this contract's source verified? (Sourcify)
+  verification-status <addr>    is this contract's source verified? (Sourcify,
+                                  Etherscan fallback with --etherscan-api-key)
   settlement                    did a cross-chain intent actually get filled?
                                   (--protocol erc7683 --intent-tx --fill-tx)
   message-proof <--layer>       was a cross-chain message validly attested?
@@ -148,6 +149,7 @@ examples:
   evmsec oracle-hygiene 0xFeed --chain ethereum --compare 0xSecondFeed --max-deviation-pct 2
   evmsec compiler-bugs 0xContract --chain ethereum --json
   evmsec verification-status 0xContract --chain ethereum
+  evmsec verification-status 0xContract --etherscan-api-key $ETHERSCAN_API_KEY
   evmsec message-proof --layer hyperlane --chain base --id 0xMessageId
   evmsec message-proof --layer wormhole --chain ethereum --vaa 0x01000000... --json
   evmsec settlement --source-chain ethereum --intent-tx 0xOpen \\

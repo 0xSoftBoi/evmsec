@@ -24,7 +24,8 @@ export const verificationCheck: Check = {
 
     // Only consult Etherscan when Sourcify didn't already confirm a match — no
     // point spending a second request (or an API-key call) on a settled verdict.
-    const etherscan = match ? undefined : await queryEtherscan(ctx.chain.chainId, ctx.target);
+    const key = ctx.opts.etherscanApiKey?.trim() || process.env.ETHERSCAN_API_KEY?.trim();
+    const etherscan = match ? undefined : await queryEtherscan(ctx.chain.chainId, ctx.target, key);
 
     const verdict = classifyVerification({ match, reachable, etherscan });
 
@@ -35,12 +36,24 @@ export const verificationCheck: Check = {
     };
     if (etherscan) evidence["etherscan"] = etherscan;
 
+    const notes: string[] = [];
+    if (!match && !key) {
+      notes.push(
+        "Etherscan fallback not consulted — no API key; set ETHERSCAN_API_KEY or pass --etherscan-api-key <key> to check Etherscan too.",
+      );
+    } else if (etherscan === "unreachable") {
+      notes.push(
+        "Etherscan query failed (invalid key, rate limit, or an unsupported chain) — that provider's answer is unknown, not a verdict.",
+      );
+    }
+
     return report({
       id: this.id,
       title: this.title,
       severity: verdictToSeverity(verdict),
       summary: verdict.summary,
       evidence,
+      notes,
     });
   },
 };
@@ -65,22 +78,33 @@ async function querySourcify(
 
 /**
  * Query Etherscan's multichain v2 API for source-verification status. Requires
- * ETHERSCAN_API_KEY (the v2 endpoint is key-gated); without one we return
- * `undefined` so the verdict rests on Sourcify alone rather than guessing.
+ * a key (flag wins over `ETHERSCAN_API_KEY`); without one we return `undefined`
+ * so the verdict rests on Sourcify alone rather than guessing. The key travels
+ * as an `apikey` query param — that is Etherscan's auth pattern — and is never
+ * logged or echoed anywhere in evmsec.
+ *
+ * Response discipline matters here: Etherscan answers errors (invalid key,
+ * rate limit, unsupported chain) with `status: "0"` and `result` as a *string*
+ * message, not an array. That is a provider failure — `unreachable` — never
+ * evidence the contract is unverified. Only a successful (`status: "1"`)
+ * call with a row whose `SourceCode` is empty says "unverified".
  */
-async function queryEtherscan(chainId: number, address: string): Promise<EtherscanSignal> {
-  const key = process.env.ETHERSCAN_API_KEY?.trim();
+async function queryEtherscan(chainId: number, address: string, key?: string): Promise<EtherscanSignal> {
   if (!key) return undefined;
   const url =
     `${ETHERSCAN_V2}?chainid=${chainId}&module=contract&action=getsourcecode` + `&address=${address}&apikey=${key}`;
   try {
     const res = await httpGet(url);
     if (!res.ok) return "unreachable";
-    const body = (await res.json()) as { status?: string; result?: Array<{ SourceCode?: string }> };
-    // getsourcecode always returns a row; SourceCode is empty when unverified.
+    const body = (await res.json()) as {
+      status?: string;
+      result?: Array<{ SourceCode?: string }> | string;
+    };
+    if (body.status !== "1") return "unreachable";
+    if (typeof body.result === "string") return "unreachable";
+    // getsourcecode returns one row on success; SourceCode is empty when unverified.
     const src = body.result?.[0]?.SourceCode ?? "";
-    if (body.status === "1" && src.length > 0) return "verified";
-    return "unverified";
+    return src.length > 0 ? "verified" : "unverified";
   } catch {
     return "unreachable";
   }
