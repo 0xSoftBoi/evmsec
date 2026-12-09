@@ -212,7 +212,18 @@ export async function captureAuthoritySnapshot(
 
   const safe = await readSafeComposition(provider, addr);
   if (safe) {
-    return { ...base, kind: "safe", codehash, owners: safe.owners, threshold: safe.threshold, modules: safe.modules, modulesStatus: safe.modulesStatus, guard: safe.guard, fallbackHandler: safe.fallbackHandler, extensionsStatus: safe.extensionsStatus };
+    return {
+      ...base,
+      kind: "safe",
+      codehash,
+      owners: safe.owners,
+      threshold: safe.threshold,
+      modules: safe.modules,
+      modulesStatus: safe.modulesStatus,
+      guard: safe.guard,
+      fallbackHandler: safe.fallbackHandler,
+      extensionsStatus: safe.extensionsStatus,
+    };
   }
   const delaySec = await probeTimelock(provider, addr);
   if (delaySec !== null) {
