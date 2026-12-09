@@ -598,6 +598,14 @@ function render(results: SolvencyResult[], minRatio: number): void {
         `  value    ${fmtUsd(r.lockedUsd)} locked  ·  ${fmtUsd(r.mintedUsd ?? 0)} minted${deficit}  [${r.pricedVia}]`,
       );
     }
+    if (r.snapshot) {
+      console.log(
+        `  snapshot ${r.snapshot.mint.chain} #${r.snapshot.mint.blockNumber} ${r.snapshot.mint.blockHash}`,
+      );
+      for (const lock of r.snapshot.locks) {
+        console.log(`           ${lock.chain} #${lock.blockNumber} ${lock.blockHash}`);
+      }
+    }
     console.log(
       `  verdict  ${r.verdict}${r.verdict === "UNDERCOLLATERALIZED" ? "  ⚠ bridge is printing unbacked supply" : ""}`,
     );
