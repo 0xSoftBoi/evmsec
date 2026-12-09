@@ -32,6 +32,8 @@ export interface AuthoritySnapshot {
   threshold?: number;
   /** Safe only: sorted EIP-55 enabled modules. */
   modules?: string[];
+  /** Safe only: whether enabled-module enumeration completed successfully. */
+  modulesStatus?: "complete" | "unavailable" | "truncated";
   /** Timelock only: configured min delay, seconds. */
   minDelaySec?: number;
   /** EOA only: EIP-7702 delegate target, if the EOA has delegated code. */
@@ -90,6 +92,7 @@ export function diffSnapshots(base: AuthoritySnapshot, current: AuthoritySnapsho
   push("owners", fmtList(base.owners), fmtList(current.owners));
   push("threshold", String(base.threshold ?? "—"), String(current.threshold ?? "—"));
   push("modules", fmtList(base.modules), fmtList(current.modules));
+  push("modulesStatus", base.modulesStatus ?? "unknown", current.modulesStatus ?? "unknown");
   push("minDelaySec", String(base.minDelaySec ?? "—"), String(current.minDelaySec ?? "—"));
   push("delegation", base.delegation ?? "—", current.delegation ?? "—");
   return drifts;
