@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyOracle } from "./oracle-core.js";
+import { AbiCoder, JsonRpcProvider, Network, id } from "ethers";
+import { classifyOracle, classifyOracleSource, deviationPct } from "./oracle-core.js";
+import { resolveOracleCount } from "./commands/oracle-hygiene.js";
 
 const NOW = 1_700_000_000;
 const HEARTBEAT = 3600; // 1h
@@ -98,4 +100,188 @@ test("classifyOracle: sequencer down takes precedence over a stale price", () =>
   });
   assert.equal(v.fail, true);
   assert.ok(v.summary.toLowerCase().includes("sequencer"));
+});
+
+// ── single-source / deviation (classifyOracleSource) ──────────────────────
+
+const PRIMARY = { answer: 200000000000n, decimals: 8 }; // $2,000.00 at 8dp
+
+test("classifyOracleSource: 31 oracles → info, no fail", () => {
+  const v = classifyOracleSource({ oracleCount: 31, method: "ocr2-transmitters", primary: PRIMARY });
+  assert.equal(v.risk, "info");
+  assert.equal(v.fail, false);
+  assert.equal(v.singleSource, false);
+  assert.equal(v.deviationPct, null);
+});
+
+test("classifyOracleSource: 1 oracle → critical, fails CI, single-source", () => {
+  const v = classifyOracleSource({ oracleCount: 1, method: "flux-oracle-count", primary: PRIMARY });
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+  assert.equal(v.singleSource, true);
+  assert.ok(v.summary.includes("1 oracle"));
+});
+
+test("classifyOracleSource: 0 oracles → critical, fails CI", () => {
+  const v = classifyOracleSource({ oracleCount: 0, primary: PRIMARY });
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+});
+
+test("classifyOracleSource: unreadable count → elevated unknown, never clean, no fail", () => {
+  const v = classifyOracleSource({ oracleCount: null, primary: PRIMARY });
+  assert.equal(v.risk, "elevated");
+  assert.equal(v.fail, false);
+  assert.equal(v.countUnknown, true);
+  assert.ok(v.summary.includes("could not be read"));
+});
+
+test("classifyOracleSource: --min-oracles floor is enforced", () => {
+  const below = classifyOracleSource({ oracleCount: 2, minOracles: 3, primary: PRIMARY });
+  assert.equal(below.fail, true);
+  assert.equal(below.belowFloor, true);
+  const atFloor = classifyOracleSource({ oracleCount: 5, minOracles: 5, primary: PRIMARY });
+  assert.equal(atFloor.fail, false);
+  assert.equal(atFloor.risk, "info");
+});
+
+test("deviationPct: normalizes across decimals", () => {
+  assert.equal(
+    deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 2000000000000000000000n, decimals: 18 }),
+    0,
+  );
+  assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 201000000000n, decimals: 8 }), 0.5);
+  assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 0n, decimals: 8 }), null);
+  assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 201000000000n }), null);
+});
+
+test("classifyOracleSource: deviation under threshold → info", () => {
+  const v = classifyOracleSource({
+    oracleCount: 21,
+    primary: PRIMARY,
+    compare: { answer: 201000000000n, decimals: 8, updatedAt: NOW - 60, now: NOW, heartbeatSec: HEARTBEAT },
+  });
+  assert.equal(v.deviationPct, 0.5);
+  assert.equal(v.deviationOver, false);
+  assert.equal(v.fail, false);
+});
+
+test("classifyOracleSource: deviation over threshold → critical, fails CI", () => {
+  const v = classifyOracleSource({
+    oracleCount: 21,
+    primary: PRIMARY,
+    compare: { answer: 210000000000n, decimals: 8, updatedAt: NOW - 60, now: NOW, heartbeatSec: HEARTBEAT },
+    maxDeviationPct: 2,
+  });
+  assert.equal(v.deviationPct, 5);
+  assert.equal(v.deviationOver, true);
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+});
+
+test("classifyOracleSource: deviation exactly at threshold is not over", () => {
+  const v = classifyOracleSource({
+    oracleCount: 21,
+    primary: PRIMARY,
+    compare: { answer: 204000000000n, decimals: 8, updatedAt: NOW - 60, now: NOW, heartbeatSec: HEARTBEAT },
+    maxDeviationPct: 2,
+  });
+  assert.equal(v.deviationPct, 2);
+  assert.equal(v.deviationOver, false);
+  assert.equal(v.fail, false);
+});
+
+test("classifyOracleSource: stale compare feed → deviation unknown, elevated", () => {
+  const v = classifyOracleSource({
+    oracleCount: 21,
+    primary: PRIMARY,
+    compare: { answer: 201000000000n, decimals: 8, updatedAt: NOW - 5 * HEARTBEAT, now: NOW, heartbeatSec: HEARTBEAT },
+  });
+  assert.equal(v.deviationPct, null);
+  assert.equal(v.deviationUnknown, true);
+  assert.equal(v.risk, "elevated");
+  assert.equal(v.fail, false);
+});
+
+test("classifyOracleSource: unreadable compare feed → deviation unknown, elevated", () => {
+  const v = classifyOracleSource({ oracleCount: 21, primary: PRIMARY, compare: null });
+  assert.equal(v.deviationUnknown, true);
+  assert.equal(v.risk, "elevated");
+  assert.equal(v.fail, false);
+});
+
+test("classifyOracleSource: no compare requested → no deviation verdict", () => {
+  const v = classifyOracleSource({ oracleCount: 21, primary: PRIMARY });
+  assert.equal(v.deviationPct, null);
+  assert.equal(v.deviationUnknown, false);
+  assert.equal(v.risk, "info");
+});
+
+// ── oracle-count reader (FakeProvider, no network) ────────────────────────
+
+const coder = AbiCoder.defaultAbiCoder();
+const sel = (sig: string): string => id(sig).slice(0, 10);
+const FEED = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const IMPL = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const TX_A = "0x1111111111111111111111111111111111111111";
+const TX_B = "0x2222222222222222222222222222222222222222";
+const TX_C = "0x3333333333333333333333333333333333333333";
+
+interface FakeSourceOpts {
+  aggregator?: string | null;
+  transmitters?: string[] | null;
+  oracleCount?: number | null;
+}
+
+class FakeSourceProvider extends JsonRpcProvider {
+  constructor(private opts: FakeSourceOpts) {
+    super("http://fake.invalid", 1, { staticNetwork: Network.from(1), batchMaxCount: 1 });
+  }
+  override async call(tx: any): Promise<string> {
+    const data = String(tx.data ?? "");
+    if (data.startsWith(sel("aggregator()"))) {
+      if (this.opts.aggregator === null || this.opts.aggregator === undefined) throw new Error("execution reverted");
+      return coder.encode(["address"], [this.opts.aggregator]);
+    }
+    if (data.startsWith(sel("getTransmitters()"))) {
+      if (this.opts.transmitters === null || this.opts.transmitters === undefined)
+        throw new Error("execution reverted");
+      return coder.encode(["address[]"], [this.opts.transmitters]);
+    }
+    if (data.startsWith(sel("oracleCount()"))) {
+      if (this.opts.oracleCount === null || this.opts.oracleCount === undefined) throw new Error("execution reverted");
+      return coder.encode(["uint8"], [this.opts.oracleCount]);
+    }
+    throw new Error(`unexpected call ${data.slice(0, 10)}`);
+  }
+}
+
+test("resolveOracleCount: OCR2 proxy — aggregator() then getTransmitters()", async () => {
+  const p = new FakeSourceProvider({ aggregator: IMPL, transmitters: [TX_A, TX_B, TX_C] });
+  const r = await resolveOracleCount(p as never, FEED);
+  assert.equal(r.count, 3);
+  assert.equal(r.method, "ocr2-transmitters");
+  assert.equal(r.implementation?.toLowerCase(), IMPL.toLowerCase());
+});
+
+test("resolveOracleCount: Flux aggregator — oracleCount() fallback", async () => {
+  const p = new FakeSourceProvider({ aggregator: null, transmitters: null, oracleCount: 7 });
+  const r = await resolveOracleCount(p as never, FEED);
+  assert.equal(r.count, 7);
+  assert.equal(r.method, "flux-oracle-count");
+  assert.equal(r.implementation, undefined);
+});
+
+test("resolveOracleCount: nothing answers → null count (unknown, not an exception)", async () => {
+  const p = new FakeSourceProvider({ aggregator: null, transmitters: null, oracleCount: null });
+  const r = await resolveOracleCount(p as never, FEED);
+  assert.equal(r.count, null);
+  assert.equal(r.method, undefined);
+});
+
+test("resolveOracleCount: --aggregator override wins over the proxy", async () => {
+  const p = new FakeSourceProvider({ aggregator: IMPL, transmitters: [TX_A, TX_B] });
+  const r = await resolveOracleCount(p as never, FEED, "0xcccccccccccccccccccccccccccccccccccccccc");
+  assert.equal(r.count, 2);
+  assert.equal(r.implementation?.toLowerCase(), "0xcccccccccccccccccccccccccccccccccccccccc");
 });

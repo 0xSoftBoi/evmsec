@@ -89,7 +89,8 @@ commands:
   freeze-authority <token>      can an individual holder be frozen/seized, and
                                   who holds that power? (blacklist/blacklister)
   oracle-hygiene <feed>         is this price feed fresh & safe to read now?
-                                  (staleness vs heartbeat, zero answer, L2 sequencer)
+                                  (staleness vs heartbeat, zero answer, L2 sequencer,
+                                  oracle count / single-source, 2nd-feed deviation)
   compiler-bugs <address>       was it built with a solc version that has a
                                   known compiler bug? (reads version from metadata)
   verification-status <addr>    is this contract's source verified? (Sourcify)
@@ -144,6 +145,7 @@ examples:
   evmsec freeze-authority 0xUSDC --chain ethereum
   evmsec oracle-hygiene 0xFeed --chain ethereum --heartbeat 3600
   evmsec oracle-hygiene 0xFeed --chain arbitrum --sequencer 0xSeqUptimeFeed
+  evmsec oracle-hygiene 0xFeed --chain ethereum --compare 0xSecondFeed --max-deviation-pct 2
   evmsec compiler-bugs 0xContract --chain ethereum --json
   evmsec verification-status 0xContract --chain ethereum
   evmsec message-proof --layer hyperlane --chain base --id 0xMessageId

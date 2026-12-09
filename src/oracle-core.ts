@@ -71,6 +71,201 @@ export interface OracleVerdict {
 
 export const DEFAULT_SEQUENCER_GRACE = 60 * 60; // 1h, per Chainlink's L2 guidance
 
+/**
+ * Single-source / deviation classification — pure logic, no network.
+ *
+ * Freshness (above) says *when* the price was last written; this says *who*
+ * wrote it and whether anyone else agrees. A feed whose aggregator is fed by
+ * one oracle is one compromised or stale node away from a wrong price, and a
+ * feed that disagrees with a second feed for the same asset is wrong on one
+ * side or the other — both are on-chain-readable, and neither is visible in
+ * `latestRoundData()` alone.
+ *
+ * How the count is read (the command's reader, not this classifier): the
+ * aggregator behind the feed proxy is resolved via `aggregator()` and then
+ * probed for `getTransmitters()` (OCR2 — the current generation on the main
+ * feeds, where the count is the transmitter array's length) and, failing
+ * that, `oracleCount()` (FluxAggregator, `uint8`). Neither is part of the
+ * `AggregatorV3Interface` the proxy exposes, so a count that cannot be read
+ * is reported as *unknown*, never as clean.
+ */
+
+export type OracleSourceMethod = "ocr2-transmitters" | "flux-oracle-count";
+
+/** Floor below which a feed is effectively single-source. Default 2. */
+export const DEFAULT_MIN_ORACLES = 2;
+/** Default max disagreement between two feeds for the same asset, percent. */
+export const DEFAULT_MAX_DEVIATION_PCT = 2;
+
+export interface OracleCompareInput {
+  answer: bigint;
+  decimals?: number;
+  /** unix seconds the compare feed's answer was last updated. */
+  updatedAt: number;
+  now: number;
+  heartbeatSec: number;
+}
+
+export interface OracleSourceInput {
+  /** resolved oracle count; null when neither getter answered. */
+  oracleCount: number | null;
+  method?: OracleSourceMethod;
+  /** floor below which the feed is effectively single-source. Default 2. */
+  minOracles?: number;
+  /** primary feed answer/decimals, for deviation math. */
+  primary: { answer: bigint; decimals?: number };
+  /**
+   * Second feed for the same asset. `undefined` = none requested;
+   * `null` = requested but unreadable (its latestRoundData failed).
+   */
+  compare?: OracleCompareInput | null;
+  /** max disagreement before the feeds are declared in conflict. Default 2%. */
+  maxDeviationPct?: number;
+}
+
+export interface OracleSourceVerdict {
+  risk: OracleRisk;
+  /** true when CI should fail: single-source, zero oracles, or feeds in conflict. */
+  fail: boolean;
+  oracleCount: number | null;
+  method?: OracleSourceMethod;
+  /** the feed is fed by fewer than `minOracles` oracles (1 = single-source). */
+  singleSource: boolean;
+  belowFloor: boolean;
+  /** the count could not be read — decentralization unverified, never clean. */
+  countUnknown: boolean;
+  /** |primary − compare| / |primary|, percent (2dp), or null when uncheckable. */
+  deviationPct: number | null;
+  /** deviation past `maxDeviationPct`. */
+  deviationOver: boolean;
+  /** deviation could not be checked (compare unreadable, stale, or non-positive). */
+  deviationUnknown: boolean;
+  summary: string;
+}
+
+/**
+ * |primary − compare| / |primary| in percent (2dp), after normalizing both
+ * answers to the higher of the two decimal scales. Null when either answer
+ * is non-positive or a decimals value is missing — deviation is meaningless
+ * then, and the caller reports it as unknown rather than as a number.
+ */
+export function deviationPct(
+  primary: { answer: bigint; decimals?: number },
+  compare: { answer: bigint; decimals?: number },
+): number | null {
+  if (primary.answer <= 0n || compare.answer <= 0n) return null;
+  if (primary.decimals === undefined || compare.decimals === undefined) return null;
+  const scale = Math.max(primary.decimals, compare.decimals);
+  const a = primary.answer * 10n ** BigInt(scale - primary.decimals);
+  const b = compare.answer * 10n ** BigInt(scale - compare.decimals);
+  const diff = a > b ? a - b : b - a;
+  return Number((diff * 10000n) / a) / 100;
+}
+
+/**
+ * Fold a resolved oracle count (and an optional second feed) into a verdict.
+ * Pure. A count below the floor is critical — one node setting the price is
+ * a live centralization failure, the same class as a stale feed. An unreadable
+ * count is elevated, never clean: the tool cannot verify the feed is sourced
+ * from more than one node. A deviation past the threshold is critical even
+ * when the count is healthy — the two feeds cannot both be right.
+ */
+export function classifyOracleSource(input: OracleSourceInput): OracleSourceVerdict {
+  const minOracles = input.minOracles ?? DEFAULT_MIN_ORACLES;
+  const maxDeviationPct = input.maxDeviationPct ?? DEFAULT_MAX_DEVIATION_PCT;
+  const findings: string[] = [];
+  let risk: OracleRisk = "info";
+  let fail = false;
+
+  const countUnknown = input.oracleCount === null;
+  const belowFloor = input.oracleCount !== null && input.oracleCount >= 0 && input.oracleCount < minOracles;
+  const singleSource = belowFloor;
+
+  if (countUnknown) {
+    risk = "elevated";
+    findings.push(
+      "oracle count could not be read from the aggregator (neither getTransmitters nor oracleCount answered) — the feed's decentralization is unverified; treat as unknown, never clean.",
+    );
+  } else if (input.oracleCount === 0) {
+    risk = "critical";
+    fail = true;
+    findings.push(
+      "aggregator reports 0 oracles — no node is feeding this price, so any answer it serves cannot be fresh.",
+    );
+  } else if (belowFloor) {
+    risk = "critical";
+    fail = true;
+    findings.push(
+      `only ${input.oracleCount} oracle${input.oracleCount === 1 ? "" : "s"} feed${
+        input.oracleCount === 1 ? "s" : ""
+      } this aggregator (floor: ${minOracles}) — effectively single-source; one compromised or stale node sets the price.`,
+    );
+  } else {
+    findings.push(
+      `${input.oracleCount} oracles feed this aggregator${
+        input.method === "ocr2-transmitters"
+          ? " (OCR2 transmitters)"
+          : input.method === "flux-oracle-count"
+            ? " (Flux oracleCount)"
+            : ""
+      } — above the ${minOracles}-oracle floor.`,
+    );
+  }
+
+  let deviation: number | null = null;
+  let deviationOver = false;
+  let deviationUnknown = false;
+  if (input.compare === undefined) {
+    // No second feed requested — no deviation verdict.
+  } else if (input.compare === null) {
+    deviationUnknown = true;
+    if (risk !== "critical") risk = "elevated";
+    findings.push("compare feed could not be read — deviation cannot be checked.");
+  } else {
+    const age = Math.max(0, input.compare.now - input.compare.updatedAt);
+    const staleCompare = input.compare.updatedAt <= 0 || age > input.compare.heartbeatSec;
+    if (staleCompare) {
+      deviationUnknown = true;
+      if (risk !== "critical") risk = "elevated";
+      findings.push(
+        `compare feed is stale/incomplete (age ${fmtAge(age)} vs ${fmtAge(input.compare.heartbeatSec)} heartbeat) — deviation cannot be checked.`,
+      );
+    } else {
+      deviation = deviationPct(input.primary, input.compare);
+      if (deviation === null) {
+        deviationUnknown = true;
+        if (risk !== "critical") risk = "elevated";
+        findings.push(
+          "deviation cannot be computed (non-positive answer or unknown decimals) — compare feed unusable for cross-checking.",
+        );
+      } else if (deviation > maxDeviationPct) {
+        deviationOver = true;
+        risk = "critical";
+        fail = true;
+        findings.push(
+          `feeds disagree by ${deviation}% (max ${maxDeviationPct}%) — the two feeds for this asset cannot both be right; one of them is wrong or stale.`,
+        );
+      } else {
+        findings.push(`feeds agree within ${deviation}% (max ${maxDeviationPct}%).`);
+      }
+    }
+  }
+
+  return {
+    risk,
+    fail,
+    oracleCount: input.oracleCount,
+    method: input.method,
+    singleSource,
+    belowFloor,
+    countUnknown,
+    deviationPct: deviation,
+    deviationOver,
+    deviationUnknown,
+    summary: findings.join(" "),
+  };
+}
+
 function fmtAge(sec: number): string {
   if (sec < 0) return "0s";
   if (sec < 90) return `${sec}s`;

@@ -664,6 +664,8 @@ sequencer was down. Each of those is an on-chain-readable invariant.
 npm run evmsec -- oracle-hygiene 0xFeed --chain ethereum --heartbeat 3600 [--json]
 # on an L2, also check the sequencer-uptime feed:
 npm run evmsec -- oracle-hygiene 0xFeed --chain arbitrum --sequencer 0xSeqUptimeFeed
+# cross-check the price against a second feed for the same asset:
+npm run evmsec -- oracle-hygiene 0xFeed --chain ethereum --compare 0xSecondFeed --max-deviation-pct 2
 ```
 
 Pulls the latest round (Chainlink-style aggregator) and flags:
@@ -676,12 +678,33 @@ Pulls the latest round (Chainlink-style aggregator) and flags:
 - **L2 sequencer** — with `--sequencer <uptime-feed>`, a sequencer reported
   **down** is `critical` (a fresh-looking price means nothing if the chain it
   priced was offline), and one that only just restarted (within `--grace`,
-  default 1h) is `elevated`.
+  default 1h) is `elevated`;
+- **single-source** — the oracle count is read from the aggregator behind
+  the feed proxy (on by default; `--skip-source` opts out) and fewer than
+  `--min-oracles` (default 2) oracles is `critical`, fails CI. The count is
+  resolved via `aggregator()` and then `getTransmitters()` (OCR2 — the
+  current generation on the main feeds; the count is the transmitter
+  array's length) or `oracleCount()` (FluxAggregator). The getters are not
+  part of the `AggregatorV3Interface` the proxy exposes, and calling them
+  through the proxy reverts on the live main feeds — so the implementation
+  is probed directly (`--aggregator <addr>` overrides the resolution).
+  A count that cannot be read is `elevated` — unknown, never clean;
+- **deviation** — with `--compare <second-feed>`, the two feeds' answers
+  are normalized to a common decimal scale and a disagreement past
+  `--max-deviation-pct` (default 2%) is `critical`, fails CI: the two feeds
+  cannot both be right. A stale, incomplete, or unreadable compare feed
+  makes deviation unknown (`elevated`), not a number. The threshold is a
+  starting point, not a universal truth — set it per asset.
 
 Staleness is measured against the chain's own latest-block timestamp, not wall
-clock. **Freshness/liveness only** — this can't attest the price is _correct_ or
-sourced from enough nodes; that's a different lane. Pure logic in
-`oracle-core.ts` is unit-tested offline.
+clock. **Freshness/liveness only** — this can't attest the price is _correct_;
+the single-source and deviation checks narrow that gap (enough nodes, and a
+second feed that agrees) but a price both feeds get wrong together is still
+invisible. Pure logic in `oracle-core.ts` is unit-tested offline. Live
+validation: ETH/USD and BTC/USD on mainnet both read 31 OCR2 transmitters,
+USDC/USD 16; the Flux `oracleCount()` path follows Chainlink's published
+`FluxAggregator` interface but has no live feed verified yet (every main
+feed probed is OCR2), so it is covered by offline tests only.
 
 ### `compiler-bugs` — built with a solc version that has a known bug?
 
@@ -1066,7 +1089,7 @@ src/
   authority-watch-core.ts    pure baseline snapshot shape + drift diff (guard, balance tripwire input, role fingerprint)
   drift-core.ts              pure balance-drain tripwire + role-graph fingerprint (keccak of role:holder lines)
   delegation-core.ts         pure EIP-7702 delegation parsing + classification (designator → verdict)
-  oracle-core.ts             pure price-feed hygiene (staleness / zero / sequencer → verdict)
+  oracle-core.ts             pure price-feed hygiene (staleness / zero / sequencer / single-source / deviation → verdict)
   compiler-core.ts           pure solc-version extraction (CBOR) + bug-list matching
   data/solc-bugs.ts          bundled solc bug lists (derived; npm run gen:solc-bugs)
   verification-core.ts       pure source-verification verdict (Sourcify + Etherscan → verdict)
