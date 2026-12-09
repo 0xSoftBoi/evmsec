@@ -466,7 +466,11 @@ Ethena's current admin is a 24h timelock whose roles are unenumerable on the
 default public RPC, which refuses archive `eth_getLogs` — plain
 (non-enumerable) AccessControl graphs need an archive/indexer RPC for the
 full enumeration. A Safe with an enabled module was not found live for an
-end-to-end run; that path is covered by offline tests. Pure classification
+end-to-end run; that path is covered by offline tests. The Safe's singleton
+is verified against the codehash allowlist: Ethena's former admin Safe
+resolves (slot 0, masterCopy) to the canonical v1.3.0 singleton, named in
+the evidence; an unknown singleton reads elevated, never a pass and never a
+CI failure on its own. Pure classification
 logic (`authority-depth-core.ts`) is unit-tested offline.
 
 ### `mint-authority` — can the wrapped supply be inflated, and by whom?
@@ -826,10 +830,15 @@ Classification, from one `eth_getCode` on the account plus one on the delegate:
   implementations listed by ethereum.org (Uniswap Calibur, Alchemy Modular
   Account, Ambire, MetaMask Delegation Framework, Ethereum Foundation AA team,
   Luganodes Pectra Batch Contract), each verified live to hold code on mainnet
-  before bundling (ok — with a caveat, below).
-- **delegated to an unknown contract** — no audited implementation matches it
-  (**critical, non-zero exit** — fail closed; it can drain the account the
-  moment it receives funds).
+  before bundling — and, since the codehash allowlist landed, its codehash
+  must match the bundled entry for that implementation (ok — with a caveat,
+  below).
+- **delegated to a known address with the wrong codehash** — the canonical
+  address running different bytecode (**critical, non-zero exit** — the
+  redeploy attack a codehash exists to catch).
+- **delegated to an unknown contract** — no audited implementation matches it,
+  neither by address nor by codehash (**critical, non-zero exit** — fail
+  closed; it can drain the account the moment it receives funds).
 - **delegated to an address with no code on this chain** — nothing executes
   here, but the delegation may be live on another chain (warning — delegation
   is per-chain, and a chain-id-0 authorization applies everywhere).
@@ -848,6 +857,44 @@ a 23-byte designator (it is a pointer, not bytecode).
 ```bash
 evmsec delegation-safety 0xEOA || alert "account delegates to an unknown contract"
 ```
+
+### `codehash` — does this address run vetted bytecode?
+
+An address says _where_ code was deployed; the codehash (keccak256 of the
+runtime bytecode — the `extcodehash` value) says _what_ the code is. The
+same audited implementation redeployed at a fresh address has the same
+codehash, and the canonical address re-occupied by different bytecode
+(selfdestruct + CREATE2) has a different one. `codehash` asserts the
+target's codehash against an allowlist and fails CI when it is not listed:
+
+```bash
+npm run evmsec -- codehash 0xContract --chain ethereum [--allowlist known.json] [--json|--sarif]
+```
+
+The bundled allowlist (`src/data/known-codehashes.ts`, 13 entries) is
+canonical Safe singletons (v1.0.0, v1.2.0, v1.3.0, v1.3.0 L2, v1.4.1,
+v1.4.1 L2), the Safe proxy (masterCopy v1.3.0), and the six audited EIP-7702
+delegates — each codehash read live from its reference address on mainnet
+(blocks 26,594,188 / 26,594,194, 2026-12-09) before bundling, with the
+reference address's primary source cited per entry. A team pins its own
+known bytecode with a user file (`--allowlist path`, JSON
+`{ "entries": [{ "codehash": "0x…", "name": "…", "kind": "other",
+"referenceAddress": "0x…", "source": "https://…" }] }`), merged over the
+bundled list. An EOA has no bytecode to match (exit 1, "no code"), and a
+7702 designator is skipped with a pointer to `delegation-safety` — a
+designator's keccak is address-specific and can never match an entry.
+
+Deliberately not an `audit`-family check: `audit` runs on any contract, and
+"not in a 13-entry allowlist" is the normal state of most contracts. The
+primitive earns its keep where the claim matters: `delegation-safety`
+backs its known verdict with a codehash match (and fails on an
+address-known/codehash-mismatch), and `authority-depth` verifies the Safe
+singleton's codehash — a canonical singleton is named in the evidence, an
+unknown one reads elevated. Live-validated 2026-12-09: the v1.3.0 singleton
+and Ethena's former admin Safe proxy both read known (exit 0); USDC's proxy
+reads unknown (exit 1) and known again through a user allowlist file; the
+delegate codehash on vitalik.eth matches Ambire (`address-and-hash`).
+Pure logic (`codehash-core.ts`) is unit-tested offline.
 
 ## Supported chains
 
@@ -1011,6 +1058,9 @@ src/
     message-proof.ts         cross-chain message attestation (Wormhole/Hyperlane)
     pq-readiness.ts          post-quantum readiness of a verifier (Shor-breakable?)
     delegation-safety.ts     EIP-7702 delegation target classification (known/unknown?)
+    codehash.ts              codehash allowlist assertion (vetted bytecode?)
+  codehash-core.ts           pure codehash classification + user-allowlist parsing
+  data/known-codehashes.ts   bundled allowlist: Safe singletons/proxy, 7702 delegates
   index.ts                   CLI dispatcher
 bridges.json                 route registry (verify before trusting)
 ```

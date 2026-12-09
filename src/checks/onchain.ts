@@ -112,6 +112,23 @@ export async function probeTimelock(provider: Provider, addr: string): Promise<n
   return null;
 }
 
+/**
+ * Resolve a Safe proxy's singleton (masterCopy): the Safe Proxy contract
+ * stores it as its first state variable, storage slot 0. Returns the
+ * singleton address, or null when the slot is zero/unreadable. When the
+ * target IS the singleton itself, slot 0 holds its own `singleton` variable
+ * (or zero) — the caller checks the returned address's codehash either way,
+ * so both shapes resolve to "the implementation this Safe runs".
+ */
+export async function resolveSafeSingleton(provider: Provider, addr: string): Promise<string | null> {
+  try {
+    const word = await withRetry(() => provider.getStorage(addr, 0), { label: "singleton slot" });
+    return addressFromSlot(word);
+  } catch {
+    return null;
+  }
+}
+
 /** Full Gnosis Safe composition: threshold, owner list, enabled modules, and guard. Null if not a Safe. */
 export interface SafeComposition {
   threshold: number;

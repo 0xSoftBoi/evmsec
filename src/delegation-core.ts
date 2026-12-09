@@ -1,4 +1,11 @@
 import { getAddress } from "ethers";
+import {
+  KNOWN_CODEHASHES,
+  codehashOf,
+  entryForAddress,
+  lookupCodehash,
+  type CodehashAllowlist,
+} from "./codehash-core.js";
 
 /**
  * EIP-7702 delegation safety — pure logic, no network.
@@ -20,7 +27,13 @@ import { getAddress } from "ethers";
  *   - not-delegated      → plain EOA, nothing delegated (ok)
  *   - delegated-known    → delegate is one of the audited implementations
  *                          listed by ethereum.org (see KNOWN_DELEGATES) AND
- *                          has code on this chain (info — see the caveat below)
+ *                          its codehash matches the bundled allowlist entry
+ *                          for it (info — see the caveat below)
+ *   - delegated-mismatch → delegate address is a known implementation but
+ *                          its codehash does NOT match the vetted bytecode
+ *                          (critical — the canonical address running
+ *                          different code; the redeploy attack a codehash
+ *                          exists to catch)
  *   - delegated-unknown  → delegate is a contract evmsec cannot vouch for
  *                          (critical — fail closed; an unknown delegate can
  *                          drain the account the moment it receives funds)
@@ -42,9 +55,13 @@ import { getAddress } from "ethers";
  *
  * Caveat on "known": a known implementation is audited code, not a safety
  * guarantee for *this* account. The delegate may be a proxy whose logic can
- * be upgraded, the account's EOA key can still bypass any policy the
- * delegate enforces, and the known list is address-based — confirm the
- * delegate is the implementation your wallet set up, on this chain.
+ * be upgraded, and the account's EOA key can still bypass any policy the
+ * delegate enforces. "Known" is now codehash-backed, not just address-based
+ * (see `codehash-core.ts`): the delegate's codehash must match the bundled
+ * allowlist entry for that implementation. An address match with a codehash
+ * mismatch is `delegated-mismatch` (critical) — the canonical address
+ * running different bytecode is exactly the redeploy attack a codehash
+ * exists to catch, and an address-only match would pass it.
  *
  * No denylist is bundled. The Oct 2026 research report proposed one, but
  * its headline entry conflicts with the primary source below: the address it
@@ -59,6 +76,7 @@ export type DelegationKind =
   | "not-delegated"
   | "delegated-known"
   | "delegated-unknown"
+  | "delegated-mismatch"
   | "delegated-eoa"
   | "delegated-zero"
   | "malformed"
@@ -66,15 +84,30 @@ export type DelegationKind =
 
 export type DelegationRisk = "critical" | "elevated" | "info";
 
+/**
+ * How the delegate's codehash relates to the allowlist, when a delegate
+ * contract was actually fetched. "address-and-hash": the delegate address
+ * is a known implementation AND its codehash matches that entry.
+ * "hash-only": the address is not a known deployment, but the codehash
+ * matches a vetted implementation (same bytecode, fresh deployment).
+ * "mismatch": the address is a known implementation but its codehash does
+ * not match — the canonical address running different bytecode.
+ */
+export type CodehashMatch = "address-and-hash" | "hash-only" | "mismatch" | "none";
+
 export interface DelegationVerdict {
   kind: DelegationKind;
   risk: DelegationRisk;
-  /** true when CI should fail: an unknown contract controls the account. */
+  /** true when CI should fail: an unknown (or mismatched) contract controls the account. */
   fail: boolean;
   /** the delegate address, or null when there is none. */
   delegate: string | null;
   /** name of the known implementation, when kind is delegated-known. */
   knownName?: string;
+  /** keccak256 of the delegate's runtime code, when it was fetched. */
+  delegateCodehash?: string;
+  /** how the delegate's codehash relates to the allowlist. */
+  codehashMatch?: CodehashMatch;
   summary: string;
 }
 
@@ -171,8 +204,15 @@ export interface ClassifyDelegationInput {
    * than guessing.
    */
   delegateCode?: string | null;
+  /**
+   * keccak256 of the delegate's runtime code, when known without fetching
+   * the code itself (tests). Computed from `delegateCode` when omitted.
+   */
+  delegateCodehash?: string | null;
   /** override the bundled known list (tests); defaults to KNOWN_DELEGATES. */
   knownDelegates?: Readonly<Record<string, KnownDelegate>>;
+  /** override the bundled codehash allowlist (tests); defaults to KNOWN_CODEHASHES. */
+  allowlist?: CodehashAllowlist;
 }
 
 /** Fold the account code (+ the delegate's code) into a verdict. Pure. */
@@ -243,15 +283,52 @@ export function classifyDelegation(input: ClassifyDelegationInput): DelegationVe
     };
   }
 
+  // Known is codehash-backed, not address-based: the delegate's codehash
+  // must match a vetted 7702-delegate entry. The address is a cross-check,
+  // not the identity — the same bytecode at a fresh address is still the
+  // audited implementation, and the canonical address running different
+  // bytecode is a mismatch (critical), not a pass.
+  const allowlist = input.allowlist ?? KNOWN_CODEHASHES;
+  const delegateCodehash =
+    input.delegateCodehash !== undefined
+      ? input.delegateCodehash
+      : input.delegateCode !== undefined && input.delegateCode !== null
+        ? codehashOf(input.delegateCode)
+        : null;
+  const hashEntry = delegateCodehash ? lookupCodehash(delegateCodehash, allowlist) : null;
+  const addressEntry = entryForAddress(delegate, allowlist);
   const known = (input.knownDelegates ?? KNOWN_DELEGATES)[delegate];
-  if (known) {
+
+  if (hashEntry && hashEntry.kind === "7702-delegate") {
+    const via = addressEntry?.codehash === hashEntry.codehash ? "address-and-hash" : "hash-only";
     return {
       kind: "delegated-known",
       risk: "info",
       fail: false,
       delegate,
+      knownName: hashEntry.name,
+      delegateCodehash: delegateCodehash ?? undefined,
+      codehashMatch: via,
+      summary:
+        via === "address-and-hash"
+          ? `delegated to ${hashEntry.name} (${delegate}) — an audited implementation listed by ethereum.org, and its codehash matches the vetted bytecode. Known is not a safety guarantee: confirm this is the implementation your wallet set up, and that it is not an upgradeable proxy whose logic can change.`
+          : `delegated to ${delegate} — its codehash matches ${hashEntry.name}, an audited implementation listed by ethereum.org, though the address is not that implementation's canonical deployment (same bytecode, fresh deployment). Known is not a safety guarantee: confirm this is the implementation your wallet set up, and that it is not an upgradeable proxy whose logic can change.`,
+    };
+  }
+
+  if (known) {
+    // The address is a known implementation, but its code is not the vetted
+    // bytecode — the canonical address running different code. Fail closed:
+    // this is the redeploy attack the codehash primitive exists to catch.
+    return {
+      kind: "delegated-mismatch",
+      risk: "critical",
+      fail: true,
+      delegate,
       knownName: known.name,
-      summary: `delegated to ${known.name} (${delegate}) — an audited implementation listed by ethereum.org. Known is not a safety guarantee: confirm this is the implementation your wallet set up, and that it is not an upgradeable proxy whose logic can change.`,
+      delegateCodehash: delegateCodehash ?? undefined,
+      codehashMatch: "mismatch",
+      summary: `delegated to ${delegate} — the address of ${known.name}, an audited implementation listed by ethereum.org, but its codehash ${delegateCodehash} does NOT match the vetted bytecode for it. The canonical address is running different code (redeployed bytecode). Do not trust this delegation: revoke it (authorize the zero address) and move funds to a fresh account.`,
     };
   }
 
@@ -260,6 +337,8 @@ export function classifyDelegation(input: ClassifyDelegationInput): DelegationVe
     risk: "critical",
     fail: true,
     delegate,
-    summary: `delegated to unknown contract ${delegate} — no audited implementation matches it. A malicious delegate runs every time the account is called or receives ETH and can drain it. If you did not set this up through your wallet, treat the key as exposed: revoke the delegation (authorize the zero address) and move funds to a fresh account.`,
+    delegateCodehash: delegateCodehash ?? undefined,
+    codehashMatch: "none",
+    summary: `delegated to unknown contract ${delegate} — no audited implementation matches it (neither its address nor its codehash ${delegateCodehash}). A malicious delegate runs every time the account is called or receives ETH and can drain it. If you did not set this up through your wallet, treat the key as exposed: revoke the delegation (authorize the zero address) and move funds to a fresh account.`,
   };
 }

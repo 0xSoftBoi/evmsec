@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ChainConfig, chain } from "../config.js";
 import {
   Check,
@@ -12,6 +13,7 @@ import {
   severityRank,
   worstSeverity,
 } from "../check.js";
+import { KNOWN_CODEHASHES, mergeAllowlist, parseAllowlistFile } from "../codehash-core.js";
 import { getProvider, mapWithConcurrency, requireAddress, withRetry } from "../lib.js";
 
 const SEVERITIES: Severity[] = ["critical", "warning", "ok", "skip"];
@@ -62,12 +64,38 @@ export async function assessTarget(
  * the result as human text, JSON, or SARIF. A standalone command passes one
  * check; `audit` passes the whole registry.
  */
+/** Load a user allowlist file (`--allowlist path`) and merge it over the bundled list. */
+export function loadAllowlist(path: string): Record<string, import("../codehash-core.js").KnownCodehash> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    throw new Error(`could not read allowlist "${path}"`, { cause: err });
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`allowlist "${path}" is not valid JSON: ${err instanceof Error ? err.message : err}`, {
+      cause: err,
+    });
+  }
+  const { entries, errors } = parseAllowlistFile(raw);
+  if (errors.length) throw new Error(`invalid allowlist "${path}":\n${errors.map((e) => `  - ${e}`).join("\n")}`);
+  return mergeAllowlist(entries, KNOWN_CODEHASHES);
+}
+
 export async function runChecks(checks: Check[], args: string[], usage: string): Promise<void> {
   const p = parse(args, usage);
   const c = chain(p.chainKey);
   const provider = getProvider(c);
   const target = requireAddress(p.address);
-  const opts: CheckOptions = { minDelaySec: p.minDelaySec, sourcify: p.sourcify, failOn: p.failOn };
+  const opts: CheckOptions = {
+    minDelaySec: p.minDelaySec,
+    sourcify: p.sourcify,
+    failOn: p.failOn,
+    allowlist: p.allowlistPath ? loadAllowlist(p.allowlistPath) : undefined,
+  };
 
   const { ctx, reports } = await assessTarget(checks, provider, c, target, opts);
 
@@ -113,6 +141,7 @@ interface Parsed {
   sarif: boolean;
   minDelaySec?: number;
   sourcify?: string;
+  allowlistPath?: string;
   failOn: Severity;
 }
 
@@ -123,6 +152,7 @@ function parse(args: string[], usage: string): Parsed {
   let sarif = false;
   let minDelaySec: number | undefined;
   let sourcify: string | undefined;
+  let allowlistPath: string | undefined;
   let failOn: Severity = "critical";
 
   for (let i = 0; i < args.length; i++) {
@@ -142,6 +172,10 @@ function parse(args: string[], usage: string): Parsed {
       const next = args[i + 1];
       if (next === undefined || next.startsWith("-")) throw new Error("--sourcify requires a server URL");
       sourcify = args[++i];
+    } else if (a === "--allowlist") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("-")) throw new Error("--allowlist requires a file path");
+      allowlistPath = args[++i];
     } else if (a === "--fail-on") {
       const next = args[++i] as Severity;
       if (!SEVERITIES.includes(next)) throw new Error(`--fail-on must be one of: ${SEVERITIES.join(", ")}`);
@@ -150,5 +184,5 @@ function parse(args: string[], usage: string): Parsed {
   }
 
   if (!address) throw new Error(usage);
-  return { address, chainKey, json, sarif, minDelaySec, sourcify, failOn };
+  return { address, chainKey, json, sarif, minDelaySec, sourcify, allowlistPath, failOn };
 }

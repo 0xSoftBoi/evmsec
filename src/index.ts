@@ -16,6 +16,7 @@ import { audit } from "./commands/audit.js";
 import { auditBridge } from "./commands/audit-bridge.js";
 import { authority } from "./commands/authority.js";
 import { delegationSafety } from "./commands/delegation-safety.js";
+import { codehash } from "./commands/codehash.js";
 import { deps } from "./commands/deps.js";
 import { serve } from "./commands/serve.js";
 
@@ -24,6 +25,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   "audit-bridge": auditBridge,
   authority,
   "delegation-safety": delegationSafety,
+  codehash,
   deps,
   solvency,
   upgradeability,
@@ -57,6 +59,11 @@ commands:
   delegation-safety <eoa>       EIP-7702: is this account handing execution
                                   to a contract, and is that contract vetted?
                                   (non-zero if delegated to an unknown contract)
+  codehash <address>            does this address run vetted bytecode? asserts
+                                  its codehash matches the allowlist (canonical
+                                  Safe singletons, the Safe proxy, the six
+                                  audited 7702 delegates) or --allowlist file
+                                  (non-zero if the codehash is not listed)
   deps [manifest]               audit your on-chain dependencies (the external
                                   contracts you trust) from a deps.json manifest
   solvency <route-id|--all>     is a lock-and-mint bridge fully backed?
@@ -137,6 +144,7 @@ examples:
                     --fill-tx 0xFill
   evmsec pq-readiness 0xVerifier --chain ethereum --json
   evmsec delegation-safety 0xEOA --chain ethereum --json
+  evmsec codehash 0xContract --chain ethereum [--allowlist known.json]
 `;
 
 async function main(): Promise<void> {
