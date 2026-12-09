@@ -2,6 +2,7 @@ import { Contract, formatUnits } from "ethers";
 import { ChainConfig, chain, chainById } from "../config.js";
 import { ERC20_ABI, getBlockCached, getProvider, shortAddr, txLink, withRetry } from "../lib.js";
 import { ExpectedOutput, classify, matchDelivery } from "../settlement-core.js";
+import { assessFinality } from "../finality-core.js";
 import { DEFAULT_PROTOCOL, NormalizedOrder, getProtocol } from "../protocols/index.js";
 import { FillCandidate, chunkRange, selectFillTx } from "../discovery-core.js";
 import { Delivery, diagnose } from "../diagnose-core.js";
@@ -67,11 +68,11 @@ export async function settlement(args: string[]): Promise<void> {
   if (!fillReceipt) throw new Error(`fill tx not found on ${destChain.name}: ${fillTx}`);
   const transfers = proto.parseFill(fillReceipt.logs);
   const fillBlock = fillReceipt.blockNumber;
-  const [fillTs, destHead] = await Promise.all([
+  const [fillTs, finality] = await Promise.all([
     getBlockCached(destProvider, destChain.key, fillBlock).then((b) => b.timestamp),
-    withRetry(() => destProvider.getBlockNumber(), { label: "dest head" }),
+    assessFinality(destProvider, fillBlock, o.finalityDepth),
   ]);
-  const finalized = destHead - fillBlock >= o.finalityDepth;
+  const finalized = finality.status === "finalized";
   const fillDeadline = order.fillDeadline;
   const deadlineMet = fillDeadline === 0 || fillTs <= fillDeadline;
 
@@ -92,7 +93,7 @@ export async function settlement(args: string[]): Promise<void> {
       continue;
     }
     const check = matchDelivery(out, transfers);
-    const verdict = classify(check, { deadlineMet, finalized, expectedAmount: out.amount });
+    // Current protocol adapters only decode generic ERC-20 transfers. They do not\n    // bind a destination fill event to this order/message ID, so never call this\n    // a verified protocol settlement.\n    const verdict = classify(check, {\n      deadlineMet,\n      finalized,\n      expectedAmount: out.amount,\n      identityVerified: false,\n    });\n    if (finality.status !== "finalized") {\n      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);\n    }
     const dec = await tokenDecimals(destChain, out.token, decimalsCache);
     results.push({ out, check, verdict, dec });
   }
@@ -111,6 +112,8 @@ export async function settlement(args: string[]): Promise<void> {
           fillDeadline,
           deadlineMet,
           finalized,
+          finality,
+          messageIdentityVerified: false,
           outputs: results.map((r) => ({
             token: r.out.token,
             recipient: r.out.recipient,
