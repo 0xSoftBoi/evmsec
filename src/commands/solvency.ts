@@ -45,7 +45,11 @@ export interface SolvencyResult {
   deltaUsd?: number;
   /** Feed provenance, e.g. "BTC/USD" or "cbETH/ETH × ETH/USD". */
   pricedVia?: string;
-  snapshot?: { capturedAt: string; mint: { chain: string; blockNumber: number; blockHash: string; timestamp: number }; locks: Array<{ chain: string; blockNumber: number; blockHash: string; timestamp: number }> };
+  snapshot?: {
+    capturedAt: string;
+    mint: { chain: string; blockNumber: number; blockHash: string; timestamp: number };
+    locks: Array<{ chain: string; blockNumber: number; blockHash: string; timestamp: number }>;
+  };
 }
 
 /**
@@ -278,20 +282,30 @@ async function measure(ctx: RouteCtx, mintBlock?: number): Promise<Measurement> 
   const resolvedMintBlock = mintBlock ?? (await withRetry(() => mintProvider.getBlockNumber(), { label: "mint head" }));
   const mintBlockData = await getBlockCached(mintProvider, ctx.mintChain.key, resolvedMintBlock);
   const ts = mintBlockData.timestamp;
-  if (!mintBlockData.hash) throw new Error(`mint block ${resolvedMintBlock} has no hash; cannot produce reproducible solvency evidence`);
+  if (!mintBlockData.hash)
+    throw new Error(`mint block ${resolvedMintBlock} has no hash; cannot produce reproducible solvency evidence`);
 
   const [legResults, mintedRaw] = await Promise.all([
     Promise.all(
       ctx.legs.map(async (leg) => {
         const lockBlock = await blockAtOrBefore(getProvider(leg.chain), leg.chain.key, ts);
         const [raw, lockBlockData] = await Promise.all([
-          withRetry(() => leg.token.balanceOf(leg.escrow, { blockTag: lockBlock }), { label: "balanceOf" }) as Promise<bigint>,
+          withRetry(() => leg.token.balanceOf(leg.escrow, { blockTag: lockBlock }), {
+            label: "balanceOf",
+          }) as Promise<bigint>,
           getBlockCached(getProvider(leg.chain), leg.chain.key, lockBlock),
         ]);
         if (!lockBlockData.hash) throw new Error(`${leg.chain.name} lock block ${lockBlock} has no hash`);
         return {
-          lockBlock, raw, dec: leg.dec,
-          snapshot: { chain: leg.chain.key, blockNumber: lockBlock, blockHash: lockBlockData.hash, timestamp: lockBlockData.timestamp },
+          lockBlock,
+          raw,
+          dec: leg.dec,
+          snapshot: {
+            chain: leg.chain.key,
+            blockNumber: lockBlock,
+            blockHash: lockBlockData.hash,
+            timestamp: lockBlockData.timestamp,
+          },
         };
       }),
     ),
@@ -599,9 +613,7 @@ function render(results: SolvencyResult[], minRatio: number): void {
       );
     }
     if (r.snapshot) {
-      console.log(
-        `  snapshot ${r.snapshot.mint.chain} #${r.snapshot.mint.blockNumber} ${r.snapshot.mint.blockHash}`,
-      );
+      console.log(`  snapshot ${r.snapshot.mint.chain} #${r.snapshot.mint.blockNumber} ${r.snapshot.mint.blockHash}`);
       for (const lock of r.snapshot.locks) {
         console.log(`           ${lock.chain} #${lock.blockNumber} ${lock.blockHash}`);
       }
