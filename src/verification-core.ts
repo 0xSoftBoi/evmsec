@@ -43,7 +43,10 @@ export interface VerificationVerdict {
  * Fold verification-provider answers into a verdict. Pure. Sourcify is
  * authoritative when it has a match (it distinguishes exact vs partial);
  * otherwise Etherscan can still rescue a contract Sourcify doesn't know. A route
- * only fails when a reachable provider says "not verified" and none says it is.
+ * only fails when a reachable provider says "not verified" and every provider
+ * that was consulted answered — a consulted provider that failed to answer
+ * leaves the fallback incomplete, so "unverified" would be a guess, not a
+ * verdict, and the result is `unknown` instead.
  */
 export function classifyVerification(input: VerificationInput): VerificationVerdict {
   // Sourcify positive match wins outright — it's the most precise signal.
@@ -80,7 +83,24 @@ export function classifyVerification(input: VerificationInput): VerificationVerd
     };
   }
 
+  // A consulted provider that failed to answer leaves the fallback incomplete:
+  // Etherscan might hold the source, so "not verified" would be a guess. This
+  // covers both the Sourcify-no-match case (a reachable Sourcify no-match alone
+  // cannot settle it once the fallback was attempted) and both-unreachable.
+  if (input.etherscan === "unreachable") {
+    return {
+      status: "unknown",
+      risk: "info",
+      fail: false,
+      provider: "none",
+      summary:
+        "the Etherscan fallback query failed (invalid key, rate limit, or an unsupported chain), so the fallback is incomplete — status unknown (network/provider issue, not a verdict). Retry or check the explorer directly.",
+    };
+  }
+
   // Nobody says verified. Fail if any provider we reached says "not verified".
+  // (Etherscan `undefined` here means it was never consulted — no key — so a
+  // reachable Sourcify no-match settles the verdict on its own.)
   const sourcifySaysNo = input.reachable; // reachable + no match ⇒ Sourcify has none
   const etherscanSaysNo = input.etherscan === "unverified";
   if (sourcifySaysNo || etherscanSaysNo) {

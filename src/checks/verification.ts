@@ -87,7 +87,11 @@ async function querySourcify(
  * rate limit, unsupported chain) with `status: "0"` and `result` as a *string*
  * message, not an array. That is a provider failure — `unreachable` — never
  * evidence the contract is unverified. Only a successful (`status: "1"`)
- * call with a row whose `SourceCode` is empty says "unverified".
+ * call with a row whose `SourceCode` is a string says anything at all: an
+ * empty string says "unverified", a non-empty one says "verified", and a
+ * missing, empty, or malformed `result` (no row, or a `SourceCode` that
+ * isn't a string — e.g. an array) is `unreachable`, since a malformed
+ * provider response must never fail CI as a false "unverified".
  */
 async function queryEtherscan(chainId: number, address: string, key?: string): Promise<EtherscanSignal> {
   if (!key) return undefined;
@@ -101,9 +105,13 @@ async function queryEtherscan(chainId: number, address: string, key?: string): P
       result?: Array<{ SourceCode?: string }> | string;
     };
     if (body.status !== "1") return "unreachable";
-    if (typeof body.result === "string") return "unreachable";
     // getsourcecode returns one row on success; SourceCode is empty when unverified.
-    const src = body.result?.[0]?.SourceCode ?? "";
+    // Anything else — a string result, no rows, a missing row, or a SourceCode
+    // that isn't a string — is a malformed provider response: unreachable, never
+    // "unverified" (and never "verified" for a non-string with a length).
+    if (!Array.isArray(body.result) || body.result.length === 0) return "unreachable";
+    const src = body.result[0]?.SourceCode;
+    if (typeof src !== "string") return "unreachable";
     return src.length > 0 ? "verified" : "unverified";
   } catch {
     return "unreachable";

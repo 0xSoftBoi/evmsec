@@ -67,3 +67,12 @@ test("classifyVerification: both providers unreachable → unknown, no fail", ()
   assert.equal(v.status, "unknown");
   assert.equal(v.fail, false);
 });
+
+test("classifyVerification: Sourcify no-match + Etherscan unreachable → unknown, no fail", () => {
+  // The fallback was attempted and failed, so Etherscan might hold the source:
+  // a reachable Sourcify no-match alone cannot settle the verdict once the
+  // fallback is incomplete. Previously this read "unverified" and failed CI.
+  const v = classifyVerification({ match: null, reachable: true, etherscan: "unreachable" });
+  assert.equal(v.status, "unknown");
+  assert.equal(v.fail, false);
+});

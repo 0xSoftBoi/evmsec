@@ -20,13 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   verified on Etherscan reads `verified` — never "exact", since Etherscan
   doesn't make Sourcify's metadata-match distinction — with provenance
   (`verified by: etherscan`) in the output. With no key the fallback is
-  skipped with a note. Fixed in scope: an Etherscan error (`status: "0"` —
-  invalid key, rate limit, unsupported chain) used to be misread as
-  "unverified" (CI-failing); it now reads `unreachable` (unknown, no fail),
-  as does a malformed response. Pure classification was already tested;
-  the query path is now tested too (`src/checks/verification.test.ts`, 12
-  mocked-`fetch` tests: flag/env precedence, key never in a report,
-  `chainid` from the run's chain, error→unreachable mapping).
+  skipped with a note (the `status: "0"` misread is fixed — see Fixed
+  below). Pure classification was already tested; the query path is now
+  tested too (`src/checks/verification.test.ts`, mocked-`fetch` tests:
+  flag/env precedence, key never in a report, `chainid` from the run's
+  chain, error→unreachable mapping).
   Live-validated 2026-12-09: USDC reads Sourcify partial match (exit 0,
   Etherscan not consulted); with Sourcify forced unreachable, no key reads
   unknown with the fallback-skipped note, and a deliberately invalid key
@@ -579,6 +577,19 @@ breached, errored, total, routes[] }`) that any monitor or dashboard can consume
 
 ### Fixed
 
+- **Verification fallback no longer fails CI on provider failures**: an
+  Etherscan error (`status: "0"` — invalid key, rate limit, unsupported
+  chain) used to be misread as "unverified" (CI-failing); it now reads
+  `unreachable` (unknown, no fail), as does a malformed `status: "1"`
+  response (missing or empty `result`, or a `SourceCode` that isn't a
+  string — a non-string `SourceCode` with a length previously read as
+  "verified"). And when Sourcify says no match but the Etherscan fallback
+  query fails, the result now reads `unknown` instead of `unverified`:
+  the fallback is incomplete, so "unverified" would be a guess. Fixed in
+  the same review pass: a blank `--etherscan-api-key` value is now
+  rejected loudly instead of silently falling back to `ETHERSCAN_API_KEY`,
+  and passing the key as a flag now warns on stderr — it lands in shell
+  history, the process list, and npm logs, so prefer the env var.
 - **`pause-guardian` misattributed the pause key on FiatToken tokens**: USDC-class
   tokens gate pausing through a separate `pauser()` role, but the check assumed
   `owner()` and pointed at the wrong address (hedged with "if it gates pausing").
