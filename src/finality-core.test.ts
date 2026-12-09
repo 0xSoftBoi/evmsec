@@ -59,7 +59,7 @@ test("finality: Polygon checkpoint semantics are not inferred from execution tag
 
 test("protocol policy: Across requires deposit ID and HubPool settlement evidence", () => {
   const policy = protocolFinalityPolicy("across");
-  assert.equal(policy.messageIdentity, "not-verified-by-current-adapter");
+  assert.equal(policy.messageIdentity, "matched-to-origin-deposit-and-destination-fill");
   assert.match(policy.requiredEvidence, /depositId/);
   assert.match(policy.requiredEvidence, /HubPool/);
 });
