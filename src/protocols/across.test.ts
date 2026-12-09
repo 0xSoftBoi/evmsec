@@ -97,8 +97,8 @@ function modernFillLogs(depositId = 42n) {
     b32(ALICE),
     b32(ALICE),
     b32(ALICE),
-    keccak256("0x"),
-    ["0x" + "00".repeat(32), "0x" + "00".repeat(32), 0n, 0],
+    "0x" + "00".repeat(32),
+    [b32(ALICE), "0x" + "00".repeat(32), 990_000n, 0],
   ]);
   const transfer = iface.encodeEventLog("Transfer", [ALICE, ALICE, 990_000n]);
   return [
@@ -111,7 +111,7 @@ test("across.parseIntent: captures origin chain and message hash", () => {
   const order = across.parseIntent([modernLog()], { srcChainId: 1 });
   assert.ok(order);
   assert.equal(order!.originChainId, 1);
-  assert.equal(order!.messageHash, keccak256("0x"));
+  assert.equal(order!.messageHash, "0x" + "00".repeat(32));
 });
 
 test("across.parseFill: matches destination FilledRelay to origin chain and deposit id", () => {
@@ -141,8 +141,8 @@ test("across.parseFill: rejects a different message hash", () => {
   assert.ok(parsed);
   const fill = iface.encodeEventLog("FilledRelay", [
     b32(USDC), b32(OUT), 1_000_000n, 990_000n, 1n, 1n, 42n, 1_900_000_000, 0,
-    b32(ALICE), b32(ALICE), b32(ALICE), b32(ALICE), keccak256("0xabcd"),
-    ["0x" + "00".repeat(32), "0x" + "00".repeat(32), 0n, 0],
+    b32(ALICE), b32(ALICE), b32(ALICE), b32(ALICE), "0x" + "00".repeat(32),
+    [b32(ALICE), "0x" + "00".repeat(32), 990_000n, 0],
   ]);
   const transfer = iface.encodeEventLog("Transfer", [ALICE, ALICE, 990_000n]);
   const logs = [
