@@ -108,3 +108,49 @@ function chainPolicyNote(policy: FinalityAssessment["chainPolicy"]): string {
       return "The execution-chain finalized tag covers this block; Polygon checkpoint/finality semantics and bridge-message identity are not assessed.";
   }
 }
+
+export interface ProtocolFinalityPolicy {
+  protocol: string;
+  settlementModel: "cross-chain-message" | "same-chain-order";
+  messageIdentity: "not-verified-by-current-adapter";
+  settlementFinality: "not-assessed";
+  requiredEvidence: string;
+}
+
+/** Explicitly state what each current protocol adapter does not establish. */
+export function protocolFinalityPolicy(protocol: string): ProtocolFinalityPolicy {
+  switch (protocol) {
+    case "erc7683":
+      return {
+        protocol,
+        settlementModel: "cross-chain-message",
+        messageIdentity: "not-verified-by-current-adapter",
+        settlementFinality: "not-assessed",
+        requiredEvidence: "Destination fill event and orderId/settler linkage, plus any protocol-specific settlement proof.",
+      };
+    case "across":
+      return {
+        protocol,
+        settlementModel: "cross-chain-message",
+        messageIdentity: "not-verified-by-current-adapter",
+        settlementFinality: "not-assessed",
+        requiredEvidence: "Across FilledV3/filled event matched to origin depositId, destination chain, relayer, and HubPool/root settlement state.",
+      };
+    case "cow":
+      return {
+        protocol,
+        settlementModel: "same-chain-order",
+        messageIdentity: "not-verified-by-current-adapter",
+        settlementFinality: "not-assessed",
+        requiredEvidence: "GPv2 Trade event matched to the exact order UID and verified receiver semantics in the same canonical transaction.",
+      };
+    default:
+      return {
+        protocol,
+        settlementModel: "cross-chain-message",
+        messageIdentity: "not-verified-by-current-adapter",
+        settlementFinality: "not-assessed",
+        requiredEvidence: "Protocol-specific destination execution event bound to the origin message/order ID and canonical settlement proof.",
+      };
+  }
+}
