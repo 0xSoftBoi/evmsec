@@ -69,3 +69,9 @@ test("protocol policy: CoW is modeled as same-chain order execution", () => {
   assert.equal(policy.settlementModel, "same-chain-order");
   assert.match(policy.requiredEvidence, /order UID/);
 });
+
+test("finality: a finalized tag ahead of the observed head is rejected", async () => {
+  const result = await assessFinality(provider(90, 110) as never, "ethereum", 100, 12);
+  assert.equal(result.status, "pending");
+  assert.equal(result.finalizedBlock, 110);
+});
