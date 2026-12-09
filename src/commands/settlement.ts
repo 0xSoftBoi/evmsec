@@ -2,7 +2,7 @@ import { Contract, formatUnits } from "ethers";
 import { ChainConfig, chain, chainById } from "../config.js";
 import { ERC20_ABI, getBlockCached, getProvider, shortAddr, txLink, withRetry } from "../lib.js";
 import { ExpectedOutput, classify, matchDelivery } from "../settlement-core.js";
-import { assessFinality } from "../finality-core.js";
+import { assessFinality, protocolFinalityPolicy } from "../finality-core.js";
 import { DEFAULT_PROTOCOL, NormalizedOrder, getProtocol } from "../protocols/index.js";
 import { FillCandidate, chunkRange, selectFillTx } from "../discovery-core.js";
 import { Delivery, diagnose } from "../diagnose-core.js";
@@ -124,6 +124,7 @@ export async function settlement(args: string[]): Promise<void> {
           finalized,
           finality,
           messageIdentityVerified: false,
+          protocolFinalityPolicy: protocolFinalityPolicy(proto.key),
           outputs: results.map((r) => ({
             token: r.out.token,
             recipient: r.out.recipient,
