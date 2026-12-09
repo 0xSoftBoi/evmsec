@@ -61,6 +61,22 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
   exact match, a partial match, or unverified (fails CI); an unreachable provider
   reads `unknown` rather than failing. See `verification-core.ts`. _Still open:_
   an Etherscan V2 API fallback (needs a user-supplied key).
+- **`mint-tripwire`** — push-based unauthorized-mint detection (research
+  report P2): scans `Transfer`-from-zero events over a bounded window
+  (chunked for `getLogs` caps) and classifies each mint against the
+  authorized minters (owner / `MINTER_ROLE` holders / `masterMinter`, plus
+  operator-declared `--minter`); an unauthorized mint or a mint past the
+  supply cap is critical, an unconfirmable mint is a warning that still
+  trips the wire. `--watch` re-scans from the last checked block and alerts
+  once per mint. See `mint-tripwire-core.ts`, `commands/mint-tripwire.ts`.
+  Honest limits: logs alone cannot see the internal call chain, so the
+  minter is judged from the tx sender/target endpoints; a mint by a stolen
+  authorized key is indistinguishable from a legitimate one (the size
+  thresholds `--max-mint` / `--max-mint-pct` are the answer to that case);
+  FiatToken individual minters are not enumerable on-chain; and the HTTP
+  RPC has no log subscription, so `--watch` is a log-scan loop, not a
+  websocket push. Live-validated 2026-12-09 against USDC on mainnet (223
+  mints in 200 blocks; `--minter` re-classified 117 as authorized).
 
 ### Next (priority order)
 

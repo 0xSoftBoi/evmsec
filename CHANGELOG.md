@@ -38,6 +38,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   singleton in `authority-depth`. Gap: no v1.4.1 Safe proxy entry — no known
   v1.4.1 proxy address was available to verify live, so none was bundled
   from derivation.
+- **`mint-tripwire <token>` — push-based unauthorized-mint detection
+  (research report P2).** Scans `Transfer`-from-zero (mint) events over a
+  bounded window (chunked to survive node `getLogs` range caps) and
+  classifies each mint against the token's authorized minters (owner /
+  `MINTER_ROLE` holders / `masterMinter`, plus operator-declared `--minter`
+  addresses): an unauthorized mint, or a mint that pushes supply past the
+  cap, is critical; a mint whose minter cannot be confirmed is a warning
+  that still trips the wire — never clean. `--watch` re-scans from the last
+  checked block on an interval and alerts once per mint (deduped by tx +
+  log index), with an optional `--webhook`; `--any-mint` trips on every
+  mint, and `--max-mint` / `--max-mint-pct` trip on an authorized mint
+  above an operator-supplied size (no universal "normal mint size" is
+  invented — without them, size alone never trips). Pure logic in
+  `src/mint-tripwire-core.ts` (unit-tested offline). Live-validated
+  2026-12-09 against USDC on mainnet: 223 mints in 200 blocks, all
+  unconfirmed-minter (individual USDC minters are not enumerable on-chain,
+  only the `masterMinter` is); declaring the minter contract with
+  `--minter` re-classified 117 as authorized. `--watch` smoke-tested live
+  (initial-scan alerts, dedup, clean SIGTERM shutdown). Honest limits: logs
+  alone cannot see the internal call chain, so the minter is judged from
+  the tx sender/target endpoints; a mint by a stolen authorized key is
+  indistinguishable from a legitimate one; and the HTTP RPC has no log
+  subscription, so `--watch` is a log-scan loop, not a websocket push —
+  the signal is event-driven, the transport is polling.
 
 - **Drift / baseline track — `authority` extended with guard, native
   balance, block number, role fingerprint, balance-drain tripwire, and

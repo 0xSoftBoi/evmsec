@@ -33,8 +33,14 @@ Defender). `evmsec solvency --all --watch --interval 60 [--webhook URL]` polls o
 an interval and fires **once per breach transition** (de-duped via
 `computeTransitions` in `solvency-core.ts`), recovering quietly; clean shutdown
 on SIGINT/SIGTERM. ✅ `--delta <pp>` now also alerts on a sudden backing drop
-between observations. Still open: subscribe to escrow `Transfer` / supply-change
-events instead of polling (push, not poll).
+between observations. ✅ The push-based mint side is covered by
+`mint-tripwire` (research report P2): it scans `Transfer`-from-zero events
+and classifies each mint against the authorized minters, instead of waiting
+for the backing ratio to move. Honest caveat: the HTTP RPC has no log
+subscription, so `--watch` is a log-scan loop, not a websocket push — the
+signal is event-driven, the transport is polling. Still open: a true log
+subscription for escrow `Transfer` / supply-change events (needs a websocket
+provider), and an indexer backend for wide historical scans.
 
 ## 3. Multi-asset bridges — sum escrows across many tokens ✅ **shipped**
 

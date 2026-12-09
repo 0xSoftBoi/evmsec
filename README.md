@@ -506,6 +506,51 @@ may return an incomplete set — the tool says so). It resolves a `masterMinter`
 indirection where present, but always tells you to confirm the gating against
 source. The detection logic (`mint-authority-core.ts`) is unit-tested offline.
 
+### `mint-tripwire` — did someone just print unbacked supply?
+
+`solvency` watches the _effect_ (backing ratio) by polling; `mint-authority`
+watches the _capability_ (who could mint). This watches the _event_: a
+`Transfer` from the zero address is a mint, and it fires before the backing
+math matters — KelpDAO's 116,500 unbacked rsETH and ASI's 260M AGIX were both
+mints a ratio poller would see late (or never, if the wrapped token isn't in
+the registry).
+
+```bash
+npm run evmsec -- mint-tripwire 0xWrappedToken --chain ethereum --scan-blocks 1000 [--json]
+npm run evmsec -- mint-tripwire 0xWrappedToken --watch --interval 60 [--webhook URL]
+```
+
+It scans a bounded window of mint events (chunked to survive node `getLogs`
+range caps) and classifies each mint against the token's authorized minters
+(owner / `MINTER_ROLE` holders / `masterMinter`, plus operator-declared
+`--minter` addresses). A mint by an **unauthorized** address, or one that
+pushes supply **past the cap**, is critical; a mint whose minter **cannot be
+confirmed** is a warning that still trips the wire — never clean. `--watch`
+re-scans from the last checked block on an interval and alerts once per mint
+(deduped by tx + log index), with clean shutdown on SIGINT/SIGTERM.
+`--any-mint` trips on every mint (for tokens whose supply should only ever
+burn on this chain); `--max-mint <amount>` / `--max-mint-pct <n>` trip on an
+authorized mint above an operator-supplied size — there is no universal
+"normal mint size", so without them size alone never trips. **Exit code is
+non-zero when any mint trips**, so it drops into CI alongside `solvency`.
+
+Honest limits, stated in `mint-tripwire-core.ts`: logs alone cannot see the
+internal call chain, so the minter is judged from the tx sender (initiator)
+and the tx target (first contract in the chain) — a mint sent to an authorized
+bridge contract counts as authorized, and a mint that may have passed through
+an authorized _contract_ minter deeper in the chain reads unconfirmed, not
+unauthorized. A mint by a _stolen_ authorized key is indistinguishable from a
+legitimate mint by that key; the size thresholds are the answer to that case.
+For FiatToken (USDC-class) tokens the individual minters are not enumerable
+on-chain (only the `masterMinter` is), so their mints read unconfirmed unless
+the operator passes `--minter` for the known minters. And the HTTP RPC has no
+log subscription, so `--watch` is a log-scan loop (the same shape as
+`solvency --watch`), not a websocket push: what is push-based is the signal —
+it fires on the mint event, not on the ratio. The classification logic is
+unit-tested offline; live-validated 2026-12-09 against USDC on mainnet (223
+mints in 200 blocks, all unconfirmed-minter until `--minter` declared the
+minter contract, after which 117 read authorized).
+
 ### `pause-guardian` — can transfers be frozen, and who holds the key?
 
 Many bridge tokens are Pausable. A single key that can pause a wrapped asset can
@@ -1026,6 +1071,7 @@ src/
   data/solc-bugs.ts          bundled solc bug lists (derived; npm run gen:solc-bugs)
   verification-core.ts       pure source-verification verdict (Sourcify + Etherscan → verdict)
   mint-authority-core.ts     pure mint/auth capability classification (bytecode → verdict)
+  mint-tripwire-core.ts      pure mint-event classification (mint log + minter set → verdict)
   pause-guardian-core.ts     pure pause capability + guardian classification
   freeze-core.ts             pure blacklist/freeze capability + authority classification
   *-core.test.ts             unit tests for the pure cores (no network)
@@ -1049,6 +1095,7 @@ src/
     admin-power.ts           what kind of authority controls it (EOA/Safe/timelock)?
     authority-depth.ts       Safe modules/guard + the full privileged-role graph
     mint-authority.ts        who can inflate the wrapped supply?
+    mint-tripwire.ts         push-based unauthorized-mint detection (scan/watch)
     pause-guardian.ts        who can freeze transfers?
     freeze-authority.ts      who can freeze/seize an individual holder? (blacklist)
     oracle-hygiene.ts        is this price feed fresh & safe to read now?
