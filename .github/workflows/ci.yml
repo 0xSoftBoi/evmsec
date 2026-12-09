@@ -25,13 +25,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run format
-      - name: Emit formatted sources for patch recovery
-        run: |
-          for f in src/authority-watch-core.test.ts src/checks/onchain.ts src/checks/run.ts src/commands/settlement.ts src/commands/solvency.ts src/mcp.ts; do
-            echo "===FORMATTED:$f==="
-            cat "$f"
-          done
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
