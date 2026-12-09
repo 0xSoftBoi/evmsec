@@ -75,7 +75,7 @@ export async function settlement(args: string[]): Promise<void> {
   const fillDeadline = order.fillDeadline;
   const deadlineMet = fillDeadline === 0 || fillTs <= fillDeadline;
 
-  const decimalsCache = new Map<string, number>();
+  const decimalsCache = new Map<string, number | null>();
 
   const results: OutResult[] = [];
   for (const out of onDest) {
