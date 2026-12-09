@@ -90,7 +90,6 @@ export const across: Protocol = {
       if (originChainId !== order.originChainId || depositId !== order.orderId) continue;
 
       const outputToken = asAddress(a.outputToken as string, modern);
-      const recipient = asAddress(a.recipient as string, modern);
       const executionInfo = a.relayExecutionInfo;
       const updatedRecipient = asAddress(executionInfo.updatedRecipient as string, modern);
       const updatedOutputAmount = executionInfo.updatedOutputAmount as bigint;
