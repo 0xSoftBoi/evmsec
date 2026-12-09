@@ -34,7 +34,7 @@ function tokenize(input) {
     if (ch === "'" || ch === '"') {
       quote = ch;
       started = true;
-    } else if (/\\s/.test(ch)) {
+    } else if (/\s/.test(ch)) {
       if (started) args.push(token);
       token = "";
       started = false;
