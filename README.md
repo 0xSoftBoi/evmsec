@@ -657,8 +657,10 @@ verified Across deployment source. It still does not prove later HubPool
 root-bundle settlement or relayer repayment. ERC-7683 and
 CoW currently decode generic ERC-20 `Transfer` logs without binding a
 destination protocol event to the origin order ID / CoW order UID; those results
-are `unverified`, not `settled`, and exit non-zero. Native-token outputs remain
-unverified as well.
+are `unverified`, not `settled`, and exit non-zero. Once an Across fill event
+matches and the execution block is finalized, the result is `fill-verified`,
+not `settled`, because HubPool settlement is not checked. Native-token outputs
+remain unverified as well.
 
 Finality is reported separately:
 
@@ -668,6 +670,11 @@ Finality is reported separately:
 - `finalized`: the RPC's explicit `finalized` block tag covers the receipt
   block. Confirmation depth alone can never produce this state.
 - `unknown`: no usable finality signal could be established.
+
+A `fill-verified` output means the configured protocol fill event is linked to
+the origin order and the destination execution block is finalized; it is not a
+claim that the protocol's later accounting, reimbursement, or root-bundle
+settlement is complete. `settled` is reserved for a verified full settlement.
 
 The JSON result includes the chain finality policy and scope. Ethereum's
 consensus finalized tag is distinguished from rollup execution-chain finality;
