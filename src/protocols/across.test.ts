@@ -13,6 +13,7 @@ const ABI = [
   "event FundsDeposited(bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 indexed destinationChainId, uint256 indexed depositId, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes32 indexed depositor, bytes32 recipient, bytes32 exclusiveRelayer, bytes message)",
   "event V3FundsDeposited(address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 indexed destinationChainId, uint32 indexed depositId, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, address indexed depositor, address recipient, address exclusiveRelayer, bytes message)",
   "event FilledRelay(bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 repaymentChainId, uint256 indexed originChainId, uint256 indexed depositId, uint32 fillDeadline, uint32 exclusivityDeadline, bytes32 exclusiveRelayer, bytes32 indexed relayer, bytes32 depositor, bytes32 recipient, bytes32 messageHash, tuple(bytes32 updatedRecipient, bytes32 updatedMessageHash, uint256 updatedOutputAmount, uint8 fillType) relayExecutionInfo)",
+  "event FilledV3Relay(address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 repaymentChainId, uint256 indexed originChainId, uint32 indexed depositId, uint32 fillDeadline, uint32 exclusivityDeadline, address exclusiveRelayer, address indexed relayer, address depositor, address recipient, bytes message, tuple(address updatedRecipient, bytes updatedMessage, uint256 updatedOutputAmount, uint8 fillType) relayExecutionInfo)",
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 ];
 const iface = new Interface(ABI);
@@ -172,4 +173,32 @@ test("across.parseFill: missing configured destination SpokePool fails closed", 
     if (previous === undefined) delete process.env[key];
     else process.env[key] = previous;
   }
+});
+
+test("across.parseFill: matches legacy FilledV3Relay using message bytes", () => {
+  const order = across.parseIntent([legacyLog()], { srcChainId: 1 });
+  assert.ok(order);
+  const fill = iface.encodeEventLog("FilledV3Relay", [
+    USDC,
+    OUT,
+    1_000_000n,
+    990_000n,
+    1n,
+    1n,
+    42,
+    1_900_000_000,
+    0,
+    ALICE,
+    ALICE,
+    ALICE,
+    ALICE,
+    "0x",
+    [ALICE, "0x", 990_000n, 0],
+  ]);
+  const transfer = iface.encodeEventLog("Transfer", [ALICE, ALICE, 990_000n]);
+  const logs = [
+    { address: OUT, topics: transfer.topics, data: transfer.data },
+    { address: ADDR, topics: fill.topics, data: fill.data },
+  ];
+  assert.equal(across.parseFill(logs, order!)[0].identityVerified, true);
 });
