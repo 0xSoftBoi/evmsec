@@ -25,6 +25,10 @@ const SAFE_A: AuthoritySnapshot = {
   owners: ["0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"],
   threshold: 2,
   modules: [],
+  modulesStatus: "complete",
+  guard: "0x0000000000000000000000000000000000000000",
+  fallbackHandler: "0x0000000000000000000000000000000000000000",
+  extensionsStatus: "complete",
 };
 
 const snap = (overrides: Partial<AuthoritySnapshot>): AuthoritySnapshot => ({ ...SAFE_A, ...overrides });
@@ -72,6 +76,21 @@ test("diffSnapshots: owner added / removed / threshold / module changes all fire
 
   const moduleAdded = diffSnapshots(SAFE_A, snap({ modules: ["0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"] }));
   assert.equal(moduleAdded[0].field, "modules");
+
+  const guardChanged = diffSnapshots(
+    SAFE_A,
+    snap({ guard: "0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE" }),
+  );
+  assert.deepEqual(guardChanged.map((d) => d.field), ["guard"]);
+
+  const fallbackChanged = diffSnapshots(
+    SAFE_A,
+    snap({ fallbackHandler: "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" }),
+  );
+  assert.deepEqual(fallbackChanged.map((d) => d.field), ["fallbackHandler"]);
+
+  const extensionsUnknown = diffSnapshots(SAFE_A, snap({ extensionsStatus: "partial" }));
+  assert.deepEqual(extensionsUnknown.map((d) => d.field), ["extensionsStatus"]);
 });
 
 test("diffSnapshots: kind, codehash, delegation, and delay changes fire", () => {
