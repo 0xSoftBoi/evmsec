@@ -20,6 +20,10 @@ const MODERN_FILL = iface.getEvent("FilledRelay")!.topicHash;
 const LEGACY_FILL = iface.getEvent("FilledV3Relay")!.topicHash;
 const ZERO_BYTES32 = `0x${"0".repeat(64)}`;
 
+function hashNonEmptyMessage(message: string): string {
+  return message === "0x" ? ZERO_BYTES32 : keccak256(message);
+}
+
 function asAddress(value: string, modern: boolean): string {
   return modern ? bytes32ToAddress(value) : getAddress(value);
 }
@@ -52,7 +56,7 @@ export const across: Protocol = {
         user: depositor,
         fillDeadline: Number(a.fillDeadline),
         originChainId: ctx.srcChainId,
-        messageHash: keccak256(a.message as string),
+        messageHash: hashNonEmptyMessage(a.message as string),
         outputs: [output],
       };
     }
@@ -79,27 +83,23 @@ export const across: Protocol = {
       const outputToken = asAddress(a.outputToken as string, modern);
       const recipient = asAddress(a.recipient as string, modern);
       const executionInfo = a.relayExecutionInfo;
-      const updatedRecipientRaw = executionInfo.updatedRecipient as string;
+      const updatedRecipient = asAddress(executionInfo.updatedRecipient as string, modern);
       const updatedOutputAmount = executionInfo.updatedOutputAmount as bigint;
-      const effectiveRecipient =
-        updatedRecipientRaw.toLowerCase() === ZERO_BYTES32.toLowerCase() ||
-        updatedRecipientRaw.toLowerCase() === "0x0000000000000000000000000000000000000000"
-          ? recipient
-          : asAddress(updatedRecipientRaw, modern);
       const effectiveAmount = updatedOutputAmount > 0n ? updatedOutputAmount : (a.outputAmount as bigint);
       const effectiveMessageHash = modern
+        ? (executionInfo.updatedMessageHash as string)
+        : hashNonEmptyMessage(executionInfo.updatedMessage as string);
+      const originalMessageHash = modern
         ? (a.messageHash as string)
-        : keccak256(a.message as string);
-      const updatedMessageHash = modern ? (executionInfo.updatedMessageHash as string) : undefined;
+        : hashNonEmptyMessage(a.message as string);
 
-      // Speed-up modifications need the signed update event and are not
-      // accepted as a match by this first implementation.
-      if (updatedOutputAmount > 0n) continue;
-      if (effectiveRecipient.toLowerCase() !== expected.recipient.toLowerCase()) continue;
+      // The event's execution-info fields are the effective values actually
+      // used by the SpokePool transfer path, not merely optional overrides.
+      if (updatedRecipient.toLowerCase() !== expected.recipient.toLowerCase()) continue;
       if (outputToken.toLowerCase() !== expected.token.toLowerCase()) continue;
       if (effectiveAmount !== expected.amount) continue;
+      if (originalMessageHash.toLowerCase() !== order.messageHash?.toLowerCase()) continue;
       if (effectiveMessageHash.toLowerCase() !== order.messageHash?.toLowerCase()) continue;
-      if (updatedMessageHash && updatedMessageHash.toLowerCase() !== ZERO_BYTES32.toLowerCase()) continue;
       matchedFillEvent = true;
       break;
     }
