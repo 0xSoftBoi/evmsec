@@ -647,8 +647,14 @@ npm run evmsec -- settlement --protocol cow \
 
 **Important: the command now fails closed.** Across binds a destination
 `FilledRelay` / `FilledV3Relay` event to the origin deposit using origin chain,
-deposit ID, output token, recipient, amount, and message hash. It still does not
-prove later HubPool root-bundle settlement or relayer repayment. ERC-7683 and
+deposit ID, output token, recipient, amount, and message hash. It also requires
+the event emitter to match a destination SpokePool address explicitly supplied
+by the operator; without that configuration, identity remains unverified.
+Configure each destination independently using
+`EVMSEC_ACROSS_SPOKE_POOL_<destinationChainId>` (for example,
+`EVMSEC_ACROSS_SPOKE_POOL_8453=0x...`). Populate it only from an authoritative,
+verified Across deployment source. It still does not prove later HubPool
+root-bundle settlement or relayer repayment. ERC-7683 and
 CoW currently decode generic ERC-20 `Transfer` logs without binding a
 destination protocol event to the origin order ID / CoW order UID; those results
 are `unverified`, not `settled`, and exit non-zero. Native-token outputs remain
