@@ -39,4 +39,4 @@ runs:
       env:
         EVMSEC_ACTION_ARGS: ${{ inputs.args }}
         EVMSEC_ACTION_PATH: ${{ github.action_path }}
-      run: node "${{ github.action_path }}/scripts/run-action.mjs"
+      run: node "$EVMSEC_ACTION_PATH/scripts/run-action.mjs"
