@@ -1,17 +1,17 @@
 {
   "name": "ethena-usde",
-  "description": "Ethena USDe — controlled by a real Gnosis Safe. Exercises the Safe path (getThreshold/getOwners) on live data: its threshold is at least half the signers, so admin-power reports it as a reasonable config (info), NOT a low-threshold warning. Guards against the earlier bug that flagged any non-strict-majority (e.g. 5-of-10) Safe.",
+  "description": "Ethena USDe — controlled by a real Gnosis Safe. The committed recording predates Safe module, guard, and fallback-handler reads. Replay therefore cannot establish that the Safe's full execution surface is empty; admin-power correctly reports an incomplete authority assessment as a warning rather than preserving the older optimistic verdict.",
   "source": "https://etherscan.io/address/0x4c9EDD5852cd905f086C759E8383e09bff1E68B3#readContract",
   "chain": "ethereum",
   "chainId": 1,
   "address": "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3",
   "expect": {
-    "admin-power": "ok"
+    "admin-power": "warning"
   },
   "actual": {
     "compiler-bugs": "ok",
     "upgradeability": "ok",
-    "admin-power": "ok",
+    "admin-power": "warning",
     "mint-authority": "warning",
     "pause-guardian": "ok",
     "freeze-authority": "ok"
