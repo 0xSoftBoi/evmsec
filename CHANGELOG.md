@@ -8,6 +8,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`authority-depth <address>` — Safe modules/guard + the full
+  privileged-role graph.** The depth `admin-power` does not see: enabled
+  Safe modules (each can execute from the Safe without meeting the
+  threshold — elevated) and the guard (non-zero — elevated; read via
+  `getGuard()` with a fallback to the guard storage slot,
+  `keccak256("guard_manager.guard.address")`, because Safe v1.3.0's
+  `getGuard` is internal), plus every AccessControl role — well-known labels
+  plus roles discovered from `RoleGranted` history — with holders classified
+  EOA/contract. An EOA holder of a role, or a role with a single member, is
+  critical and fails CI; unenumerable roles read elevated, never clean. No
+  known-module allowlist is bundled (an unknown module is reported elevated
+  with its address, not vouched for). Also a member of the `audit` family.
+  Pure logic in `src/authority-depth-core.ts` (unit-tested); readers
+  (`probeSafeDepth`, `readRoleGraph`) in `src/checks/onchain.ts` covered by
+  deterministic fake-provider tests, including a test pinning the guard slot
+  to its keccak derivation. The six incident fixtures were re-captured live
+  with `authority-depth: ok` recorded. Live-validated 2026-12-09: Ethena's
+  former admin Safe (`0x3B0AAf…`) reads 0 modules with a guard set
+  (`0x74abe780…`, found only via the storage slot); Ethena's current admin
+  is a 24h timelock whose roles are unenumerable on the default public RPC
+  (archive `eth_getLogs` refused — an archive/indexer RPC is needed for the
+  full graph). A Safe with an enabled module and a fully enumerated
+  plain-AccessControl role graph were not found live — both paths are covered
+  by offline tests. Also fixed in passing: `authority-depth` found that the
+  README's Ethena claim ("controller is a 5-of-10 Safe") is stale — the admin
+  has rotated to a timelock — and the README now says so.
+
 - **`delegation-safety <eoa>` — EIP-7702 delegation target classification.**
   `pq-readiness` detects the `0xef0100` prefix; this resolves the delegate and
   classifies it: not-delegated (plain EOA, ok), delegated to a **known** audited

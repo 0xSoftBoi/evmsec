@@ -29,7 +29,7 @@ const TOOLS = [
   {
     name: "audit_contract",
     description:
-      "Audit a deployed EVM contract's on-chain security posture: source verification, compiler-bug exposure, upgradeability, admin power (who controls it, and is it a single key), mint authority, pause guardian, and freeze/blacklist authority. For an EOA (no code) it reports EIP-7702 delegation safety instead: whether the account delegates execution to a contract and whether that delegate is a known audited implementation. Returns a structured verdict (overall severity + per-check findings). Use before interacting with an unfamiliar token/contract, or to check the contracts a protocol depends on. Reads live chain state; it is a heuristic, not a full audit.",
+      "Audit a deployed EVM contract's on-chain security posture: source verification, compiler-bug exposure, upgradeability, admin power (who controls it, and is it a single key), authority depth (Safe modules/guard and the full privileged-role graph), mint authority, pause guardian, and freeze/blacklist authority. For an EOA (no code) it reports EIP-7702 delegation safety instead: whether the account delegates execution to a contract and whether that delegate is a known audited implementation. Returns a structured verdict (overall severity + per-check findings). Use before interacting with an unfamiliar token/contract, or to check the contracts a protocol depends on. Reads live chain state; it is a heuristic, not a full audit.",
     inputSchema: {
       type: "object",
       properties: {

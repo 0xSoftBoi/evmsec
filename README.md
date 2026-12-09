@@ -59,8 +59,9 @@ npm run evmsec -- <command> [args]
 
 The fastest way in: point `audit` at any contract. It fetches the bytecode
 **once**, runs every check that applies to a generic contract — source
-verification, compiler-bug exposure, upgradeability, admin power, mint authority,
-pause guardian, freeze authority — and prints one report card, severity-ranked,
+verification, compiler-bug exposure, upgradeability, admin power, authority
+depth, mint authority, pause guardian, freeze authority — and prints one
+report card, severity-ranked,
 with an overall verdict. Point it at an EOA instead and the only applicable
 check is `delegation-safety` (EIP-7702): whether the account delegates its
 execution to a contract, and whether that delegate is a known audited
@@ -147,10 +148,11 @@ _Reports a real on-chain property:_
 _Doesn't cry wolf on reasonable setups:_
 
 - **DAI** → `upgradeability: ✓ ok` — correctly identified as **not** a proxy.
-- **Ethena USDe** → `admin-power: ✓ ok`. Its controller is a real **5-of-10 Gnosis
-  Safe**; the tool reads the threshold live (`getThreshold`/`getOwners`) and does
-  **not** flag it — a threshold at least half the signers is an ordinary config.
-  (An earlier version wrongly flagged this; the fixture now guards against it.)
+- **Ethena USDe** → `admin-power: ✓ ok`. Its controller is now a **timelock with
+  a 24h delay** (verified live 2026-12-09 — it was a 5-of-10 Gnosis Safe when
+  the fixture was first captured, and the admin has since rotated; the fixture
+  still pins the `ok` verdict). Its former admin Safe (`0x3B0AAf…`) reads 0
+  modules with a guard set — see `authority-depth` above.
 
 _Honestly scoped where it's blind:_
 
@@ -428,8 +430,44 @@ evmsec admin-power 0xProxy --min-delay 48 || alert "proxy is single-key controll
 ```
 
 Honestly scoped like the others: a heuristic from on-chain reads, not a proof of
-the full privileged-role set — confirm against source. Pure classification logic
-(`authority-core.ts`) is unit-tested offline.
+the full privileged-role set — run `authority-depth` for that. Pure
+classification logic (`authority-core.ts`) is unit-tested offline.
+
+### `authority-depth` — what `admin-power` can't see: Safe modules, guards, and the full role graph
+
+A Safe's threshold is meaningless if an enabled module can execute transactions
+from the Safe without meeting it, or if a guard can trap funds by reverting
+every execution. And a contract can read "Safe 3-of-5" while a `MINTER_ROLE`
+EOA can print unbacked supply. `authority-depth` looks in both directions
+`admin-power` doesn't:
+
+```bash
+npm run evmsec -- authority-depth 0xContract --chain ethereum [--fail-on warning] [--json]
+```
+
+- **Safe modules** — reads `getModulesPaginated()` on the target (when it _is_
+  a Safe) or its resolved authority. Any enabled module is `elevated`: it
+  bypasses the m-of-n by design. evmsec keeps no known-module allowlist, so a
+  module is reported with its address, not vouched for.
+- **Safe guard** — reads `getGuard()`, falling back to the guard storage slot
+  (`keccak256("guard_manager.guard.address")`) because Safe v1.3.0's `getGuard`
+  is internal. A non-zero guard is `elevated`: it runs around every execution
+  and can block transactions. A guard that can't be read reads unknown, never
+  clean.
+- **Privileged-role graph** — enumerates every AccessControl role (the
+  well-known labels plus roles discovered from `RoleGranted` history) and its
+  holders, classified EOA/contract. A role held by an EOA, or with a single
+  member, is `critical` and fails CI. A role whose holders can't be enumerated
+  is `elevated` — unknown holders are not a pass.
+
+Honest limits, live-verified 2026-12-09: Ethena's former admin Safe reads 0
+modules with a guard set (`0x74abe780…` — found only via the storage slot);
+Ethena's current admin is a 24h timelock whose roles are unenumerable on the
+default public RPC, which refuses archive `eth_getLogs` — plain
+(non-enumerable) AccessControl graphs need an archive/indexer RPC for the
+full enumeration. A Safe with an enabled module was not found live for an
+end-to-end run; that path is covered by offline tests. Pure classification
+logic (`authority-depth-core.ts`) is unit-tested offline.
 
 ### `mint-authority` — can the wrapped supply be inflated, and by whom?
 
@@ -926,7 +964,7 @@ src/
     run.ts                   shared runner + assessTarget (fetch bytecode once → run checks)
     registry.ts              the contract-audit family (what `audit` runs)
     onchain.ts               shared on-chain reads (proxy/authority/Safe/timelock probes)
-    {upgradeability,authority,compiler,verification,mint,pause,freeze,delegation}.ts
+    {upgradeability,authority,authority-depth,compiler,verification,mint,pause,freeze,delegation}.ts
   testing/replay-provider.ts record/replay provider (test-only; excluded from the build)
   fixtures/incidents/*.json  pinned real-contract reads + expected verdicts (offline replay)
   incident-fixtures.test.ts  replays the fixtures through the real assessors, no network
@@ -937,6 +975,7 @@ src/
     solvency.ts              flagship: lock-vs-mint backing check
     upgradeability.ts        EIP-1967 / legacy proxy admin risk
     admin-power.ts           what kind of authority controls it (EOA/Safe/timelock)?
+    authority-depth.ts       Safe modules/guard + the full privileged-role graph
     mint-authority.ts        who can inflate the wrapped supply?
     pause-guardian.ts        who can freeze transfers?
     freeze-authority.ts      who can freeze/seize an individual holder? (blacklist)

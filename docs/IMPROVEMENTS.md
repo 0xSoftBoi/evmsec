@@ -64,11 +64,29 @@ offline; `commands/*.ts` does I/O and exits non-zero on a failing verdict).
 
 ### Next (priority order)
 
-1. **Authority depth** — extend `admin-power` with **Safe module/guard
-   introspection** (an enabled module or a malicious guard is a back door around
-   the threshold) and a **full privileged-role graph** (enumerate every
-   AccessControl role and its members, not just the proxy admin). _Why:_ the
-   threshold is meaningless if a module can bypass it.
+1. **Authority depth** — ✅ **shipped** as `authority-depth <address>` (also
+   a member of the `audit` family). Safe module/guard introspection (an
+   enabled module or a malicious guard is a back door around the threshold)
+   and a **full privileged-role graph** (every AccessControl role — the
+   well-known labels plus roles discovered from `RoleGranted` history — and
+   its members, not just the proxy admin). See `authority-depth-core.ts`,
+   `checks/authority-depth.ts`, `commands/authority-depth.ts`. Modules and
+   guards read `elevated` (warning); an EOA holder of a role, or a role with
+   a single member, is `critical` and fails CI. Two honest limits: **no
+   known-module allowlist is bundled** (an unknown module is reported
+   elevated with its address, not vouched for — an allowlist needs the same
+   primary-source discipline as the delegation known list); and on the
+   default public RPC, plain (non-enumerable) AccessControl role graphs
+   cannot be enumerated — archive `eth_getLogs` is refused there, so roles
+   read unenumerable (warning) with a short note, and an archive/indexer RPC
+   is needed for the full graph. Live-validated 2026-12-09: Ethena's former
+   admin Safe (`0x3B0AAf…`) reads 0 modules with a guard set
+   (`0x74abe780…` — found only via the guard storage slot, because Safe
+   v1.3.0's `getGuard` is internal); Ethena's current admin is a 24h
+   timelock whose roles are unenumerable on the public RPC. A Safe with an
+   enabled module and a fully enumerated plain-AccessControl role graph were
+   not found live for an end-to-end run — both paths are covered by offline
+   tests.
 
 2. **`delegation-safety <eoa>`** (EIP-7702) — ✅ **shipped.** `pq-readiness`
    already detects the `0xef0100` delegation prefix; this resolves the

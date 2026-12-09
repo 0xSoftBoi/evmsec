@@ -7,6 +7,7 @@ import { mintAuthority } from "./commands/mint-authority.js";
 import { pauseGuardian } from "./commands/pause-guardian.js";
 import { messageProof } from "./commands/message-proof.js";
 import { adminPower } from "./commands/admin-power.js";
+import { authorityDepth } from "./commands/authority-depth.js";
 import { oracleHygiene } from "./commands/oracle-hygiene.js";
 import { compilerBugs } from "./commands/compiler-bugs.js";
 import { verificationStatus } from "./commands/verification-status.js";
@@ -27,6 +28,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   solvency,
   upgradeability,
   "admin-power": adminPower,
+  "authority-depth": authorityDepth,
   "oracle-hygiene": oracleHygiene,
   "compiler-bugs": compilerBugs,
   "verification-status": verificationStatus,
@@ -64,6 +66,9 @@ commands:
   upgradeability <address>      EIP-1967 proxy check: upgradeable? who controls it?
   admin-power <address>         who controls it — EOA / Safe (m-of-n) / timelock?
                                   (classifies the proxy admin or owner; delay-aware)
+  authority-depth <address>     what admin-power can't see: Safe modules/guard
+                                  (a module bypasses the threshold) and the full
+                                  privileged-role graph (every AccessControl role)
   mint-authority <token>        can the wrapped supply be inflated, and by whom?
                                   (mint entrypoints + owner/MINTER_ROLE + cap)
   pause-guardian <token>        can transfers be frozen, are they now, and who
@@ -118,6 +123,7 @@ examples:
                   --mint-chain polygon --minted 0xWrapped --json
   evmsec upgradeability 0xToken --chain base
   evmsec admin-power 0xProxy --chain ethereum --min-delay 48
+  evmsec authority-depth 0xContract --chain ethereum --json
   evmsec mint-authority 0xWrappedToken --chain polygon --json
   evmsec pause-guardian 0xWrappedToken --chain polygon
   evmsec freeze-authority 0xUSDC --chain ethereum

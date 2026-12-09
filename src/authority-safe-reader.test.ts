@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AbiCoder, JsonRpcProvider, Network, id } from "ethers";
-import { captureAuthoritySnapshot, readSafeComposition } from "./checks/onchain.js";
+import { captureAuthoritySnapshot, probeSafeDepth, readSafeComposition } from "./checks/onchain.js";
 
 /**
  * Deterministic tests for the Safe composition reader and the snapshot
@@ -114,6 +114,90 @@ test("captureAuthoritySnapshot: timelock reads the delay", async () => {
   const s = await captureAuthoritySnapshot(new Tl(codes([[TIMELOCK, "0x6000"]])) as never, "ethereum", TIMELOCK, "tl");
   assert.equal(s.kind, "timelock");
   assert.equal(s.minDelaySec, 172800);
+});
+
+test("probeSafeDepth: modules paginated and guard read", async () => {
+  class Guarded extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()")))
+        return coder.encode(["address"], ["0x2222222222222222222222222222222222222222"]);
+      return super.call(tx);
+    }
+  }
+  const d = await probeSafeDepth(new Guarded(codes([[SAFE, "0x6000"]])) as never, SAFE);
+  assert.ok(d);
+  assert.deepEqual(d.modules, [
+    "0x1111111111111111111111111111111111111111",
+    "0x2222222222222222222222222222222222222222",
+  ]);
+  assert.equal(d.modulesRead, true);
+  assert.equal(d.guard, "0x2222222222222222222222222222222222222222");
+  assert.equal(d.guardRead, true);
+});
+
+test("probeSafeDepth: zero guard reads as no guard", async () => {
+  class NoGuard extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()")))
+        return coder.encode(["address"], ["0x0000000000000000000000000000000000000000"]);
+      return super.call(tx);
+    }
+  }
+  const d = await probeSafeDepth(new NoGuard(codes([[SAFE, "0x6000"]])) as never, SAFE);
+  assert.ok(d);
+  assert.equal(d.guard, null);
+  assert.equal(d.guardRead, true);
+});
+
+test("probeSafeDepth: pre-1.3 Safe without getGuard reads guard as unknown, not none", async () => {
+  class OldSafe extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()"))) throw new Error("revert");
+      return super.call(tx);
+    }
+  }
+  const d = await probeSafeDepth(new OldSafe(codes([[SAFE, "0x6000"]])) as never, SAFE);
+  assert.ok(d);
+  assert.equal(d.modulesRead, true);
+  assert.equal(d.guard, null);
+  assert.equal(d.guardRead, false);
+});
+
+test("probeSafeDepth: v1.3.0 Safe (getGuard is internal) reads the guard from its storage slot", async () => {
+  // Safe v1.3.0 GuardManager.getGuard is internal — the live call reverts.
+  // The fallback reads keccak256("guard_manager.guard.address") directly.
+  class SlotGuard extends FakeProvider {
+    override async call(tx: any): Promise<string> {
+      const data = String(tx.data ?? "");
+      if (data.startsWith(sel("getGuard()"))) throw new Error("revert");
+      return super.call(tx);
+    }
+    override async getStorage(): Promise<string> {
+      return coder.encode(["address"], ["0x2222222222222222222222222222222222222222"]);
+    }
+  }
+  const d = await probeSafeDepth(new SlotGuard(codes([[SAFE, "0x6000"]])) as never, SAFE);
+  assert.ok(d);
+  assert.equal(d.guard, "0x2222222222222222222222222222222222222222");
+  assert.equal(d.guardRead, true);
+});
+
+test("GUARD_STORAGE_SLOT is keccak256('guard_manager.guard.address')", async () => {
+  const { keccak256, toUtf8Bytes } = await import("ethers");
+  const { GUARD_STORAGE_SLOT } = await import("./checks/onchain.js");
+  assert.equal(GUARD_STORAGE_SLOT, keccak256(toUtf8Bytes("guard_manager.guard.address")));
+});
+
+test("probeSafeDepth: non-Safe contract returns null", async () => {
+  class Nope extends FakeProvider {
+    override async call(): Promise<string> {
+      throw new Error("revert");
+    }
+  }
+  assert.equal(await probeSafeDepth(new Nope(codes([])) as never, PLAIN), null);
 });
 
 test("captureAuthoritySnapshot: unknown when code is unreadable", async () => {
