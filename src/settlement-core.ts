@@ -54,7 +54,7 @@ export interface DeliveryCheck {
 }
 
 export interface OutputVerdict {
-  status: "settled" | "unsettled" | "anomaly";
+  status: "settled" | "unsettled" | "anomaly" | "unverified";
   anomalies: string[];
   warnings: string[];
 }
@@ -94,7 +94,7 @@ export function matchDelivery(expected: ExpectedOutput, transfers: ObservedTrans
  */
 export function classify(
   check: DeliveryCheck,
-  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint },
+  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint; identityVerified?: boolean },
 ): OutputVerdict {
   const anomalies: string[] = [];
   const warnings: string[] = [];
@@ -117,5 +117,5 @@ export function classify(
   }
   if (!opts.finalized) warnings.push("fill block is not yet beyond the finality depth");
 
-  return { status: anomalies.length ? "anomaly" : "settled", anomalies, warnings };
+  if (opts.identityVerified === false) {\n    warnings.push("delivery transfer observed, but protocol fill/message identity was not verified");\n  }\n  return {\n    status: anomalies.length ? "anomaly" : opts.identityVerified === false ? "unverified" : "settled",\n    anomalies,\n    warnings,\n  };
 }
