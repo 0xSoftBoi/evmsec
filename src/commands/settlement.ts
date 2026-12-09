@@ -66,7 +66,7 @@ export async function settlement(args: string[]): Promise<void> {
 
   const fillReceipt = await withRetry(() => destProvider.getTransactionReceipt(fillTx!), { label: "fill receipt" });
   if (!fillReceipt) throw new Error(`fill tx not found on ${destChain.name}: ${fillTx}`);
-  const transfers = proto.parseFill(fillReceipt.logs);
+  const transfers = proto.parseFill(fillReceipt.logs, order);
   const fillBlock = fillReceipt.blockNumber;
   const [fillTs, finality] = await Promise.all([
     getBlockCached(destProvider, destChain.key, fillBlock).then((b) => b.timestamp),
@@ -95,11 +95,12 @@ export async function settlement(args: string[]): Promise<void> {
     const check = matchDelivery(out, transfers);
     // Current adapters decode generic ERC-20 transfers, not protocol fill events.
     // They cannot bind this transfer to the order/message ID, so fail closed.
+    const identityVerified = transfers.some((transfer) => transfer.identityVerified === true);
     const verdict = classify(check, {
       deadlineMet,
       finalized,
       expectedAmount: out.amount,
-      identityVerified: false,
+      identityVerified,
     });
     if (finality.status !== "finalized") {
       verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);
@@ -123,7 +124,7 @@ export async function settlement(args: string[]): Promise<void> {
           deadlineMet,
           finalized,
           finality,
-          messageIdentityVerified: false,
+          messageIdentityVerified: results.every((result) => result.native || transfers.some((t) => t.identityVerified === true)),
           protocolFinalityPolicy: protocolFinalityPolicy(proto.key),
           outputs: results.map((r) => ({
             token: r.out.token,
@@ -144,7 +145,7 @@ export async function settlement(args: string[]): Promise<void> {
       `Execution-chain finality: ${finality.status} (${finality.chainPolicy}); bridge settlement finality: not assessed.`,
     );
     console.log(`  ${finality.note}`);
-    console.log("  Protocol message identity: not verified by the current adapter.");
+    console.log(`  Protocol message identity: ${transfers.some((transfer) => transfer.identityVerified === true) ? "matched to protocol fill event" : "not verified by current adapter"}.`);
     render(proto.label, src, destChain, order, fillTx, fillBlock, fillTs, fillDeadline, results);
   }
 
