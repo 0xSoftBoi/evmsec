@@ -56,7 +56,7 @@ export interface DeliveryCheck {
 }
 
 export interface OutputVerdict {
-  status: "settled" | "unsettled" | "anomaly" | "unverified";
+  status: "settled" | "fill-verified" | "unsettled" | "anomaly" | "unverified";
   anomalies: string[];
   warnings: string[];
 }
@@ -96,7 +96,7 @@ export function matchDelivery(expected: ExpectedOutput, transfers: ObservedTrans
  */
 export function classify(
   check: DeliveryCheck,
-  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint; identityVerified?: boolean },
+  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint; identityVerified?: boolean; settlementFinalityVerified?: boolean },
 ): OutputVerdict {
   const anomalies: string[] = [];
   const warnings: string[] = [];
@@ -123,7 +123,13 @@ export function classify(
     warnings.push("delivery transfer observed, but protocol fill/message identity was not verified");
   }
   return {
-    status: anomalies.length ? "anomaly" : opts.identityVerified === false ? "unverified" : "settled",
+    status: anomalies.length
+      ? "anomaly"
+      : opts.identityVerified === false || !opts.finalized
+        ? "unverified"
+        : opts.settlementFinalityVerified === false
+          ? "fill-verified"
+          : "settled",
     anomalies,
     warnings,
   };
