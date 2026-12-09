@@ -645,12 +645,14 @@ npm run evmsec -- settlement --protocol cow \
   --source-chain ethereum --intent-tx 0xSettleTx --fill-tx 0xSettleTx
 ```
 
-**Important: the command now fails closed.** Current protocol adapters decode
-generic ERC-20 `Transfer` logs but do not bind the destination event to the
-origin `orderId` / `depositId` / CoW order UID. A matching transfer is therefore
-reported as `unverified`, not `settled`, and exits non-zero. It is delivery
-evidence only; it is not proof that this particular protocol message executed.
-Native-token outputs remain unverified as well.
+**Important: the command now fails closed.** Across binds a destination
+`FilledRelay` / `FilledV3Relay` event to the origin deposit using origin chain,
+deposit ID, output token, recipient, amount, and message hash. It still does not
+prove later HubPool root-bundle settlement or relayer repayment. ERC-7683 and
+CoW currently decode generic ERC-20 `Transfer` logs without binding a
+destination protocol event to the origin order ID / CoW order UID; those results
+are `unverified`, not `settled`, and exit non-zero. Native-token outputs remain
+unverified as well.
 
 Finality is reported separately:
 
@@ -668,11 +670,10 @@ or proof assessment, and Polygon checkpoint semantics are not inferred from
 the execution tag. No current result claims bridge-level settlement finality.
 
 Protocol-specific evidence still required is emitted in
-`protocolFinalityPolicy`: ERC-7683 destination fill/settler linkage; Across
-destination fill matched to the origin deposit plus HubPool/root settlement
-state; and CoW's exact order UID and receiver semantics. Implementing and
-validating those adapters is required before this command can return a
-verified `settled` verdict.
+`protocolFinalityPolicy`: ERC-7683 destination fill/settler linkage and CoW's
+exact order UID / receiver semantics are not yet implemented. Across event
+identity is matched, but HubPool/root-bundle settlement and relayer repayment
+remain unverified.
 
 `settlement diagnose` remains a best-effort forensic scan of token deliveries.
 Its positive outcome is named `delivery-complete` (not `settled`) because it
