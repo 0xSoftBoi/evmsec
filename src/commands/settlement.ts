@@ -298,10 +298,9 @@ async function tokenDecimals(c: ChainConfig, token: string, cache: Map<string, n
   let d = cache.get(key);
   if (d === undefined) {
     try {
-      const raw = await withRetry(
-        () => new Contract(token, ERC20_ABI, getProvider(c)).decimals(),
-        { label: "decimals" },
-      );
+      const raw = await withRetry(() => new Contract(token, ERC20_ABI, getProvider(c)).decimals(), {
+        label: "decimals",
+      });
       const parsed = Number(raw);
       d = Number.isInteger(parsed) && parsed >= 0 && parsed <= 255 ? parsed : null;
     } catch {
@@ -349,7 +348,9 @@ function render(
     const mark = r.verdict.status === "settled" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
     const tokenLabel = r.native ? "native" : shortAddr(r.out.token);
     const fmt = (v: bigint): string =>
-      r.dec !== undefined && r.dec !== null ? formatUnits(v, r.dec) : `${v.toString()} (raw units; decimals unavailable)`;
+      r.dec !== undefined && r.dec !== null
+        ? formatUnits(v, r.dec)
+        : `${v.toString()} (raw units; decimals unavailable)`;
     console.log(
       `\n  ${mark} output → ${shortAddr(r.out.recipient)}  (${tokenLabel})  [${r.verdict.status.toUpperCase()}]`,
     );
