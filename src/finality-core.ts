@@ -112,7 +112,7 @@ function chainPolicyNote(policy: FinalityAssessment["chainPolicy"]): string {
 export interface ProtocolFinalityPolicy {
   protocol: string;
   settlementModel: "cross-chain-message" | "same-chain-order";
-  messageIdentity: "not-verified-by-current-adapter";
+  messageIdentity: "not-verified-by-current-adapter" | "matched-to-origin-deposit-and-destination-fill";
   settlementFinality: "not-assessed";
   requiredEvidence: string;
 }
@@ -132,9 +132,9 @@ export function protocolFinalityPolicy(protocol: string): ProtocolFinalityPolicy
       return {
         protocol,
         settlementModel: "cross-chain-message",
-        messageIdentity: "not-verified-by-current-adapter",
+        messageIdentity: "matched-to-origin-deposit-and-destination-fill",
         settlementFinality: "not-assessed",
-        requiredEvidence: "Across FilledV3/filled event matched to origin depositId, destination chain, relayer, and HubPool/root settlement state.",
+        requiredEvidence: "Origin deposit and destination FilledRelay/FilledV3Relay must match originChainId, depositId, output token, recipient, amount, and message hash. HubPool/root-bundle settlement and relayer repayment remain unverified.",
       };
     case "cow":
       return {
