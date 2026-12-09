@@ -14,6 +14,8 @@ export interface NormalizedOrder {
   fillDeadline: number;
   /** Origin chain id, used to disambiguate protocol deposit/order identifiers. */
   originChainId: number;
+  /** Optional hash of the origin message payload for protocols that expose it. */
+  messageHash?: string;
   /** the outputs the filler must deliver, already address- and native-resolved. */
   outputs: ExpectedOutput[];
 }
