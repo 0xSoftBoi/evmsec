@@ -70,7 +70,7 @@ export async function settlement(args: string[]): Promise<void> {
   const fillBlock = fillReceipt.blockNumber;
   const [fillTs, finality] = await Promise.all([
     getBlockCached(destProvider, destChain.key, fillBlock).then((b) => b.timestamp),
-    assessFinality(destProvider, fillBlock, o.finalityDepth),
+    assessFinality(destProvider, destChain.key, fillBlock, o.finalityDepth),
   ]);
   const finalized = finality.status === "finalized";
   const fillDeadline = order.fillDeadline;
