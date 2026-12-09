@@ -93,7 +93,15 @@ export async function settlement(args: string[]): Promise<void> {
       continue;
     }
     const check = matchDelivery(out, transfers);
-    // Current protocol adapters only decode generic ERC-20 transfers. They do not\n    // bind a destination fill event to this order/message ID, so never call this\n    // a verified protocol settlement.\n    const verdict = classify(check, {\n      deadlineMet,\n      finalized,\n      expectedAmount: out.amount,\n      identityVerified: false,\n    });\n    if (finality.status !== "finalized") {\n      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);\n    }
+    // Current adapters decode generic ERC-20 transfers, not protocol fill events.
+    // They cannot bind this transfer to the order/message ID, so fail closed.
+    const verdict = classify(check, {
+      deadlineMet,
+      finalized,
+      expectedAmount: out.amount,
+      identityVerified: false,
+    });
+    if (finality.status !== "finalized") {\n      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);\n    }
     const dec = await tokenDecimals(destChain, out.token, decimalsCache);
     results.push({ out, check, verdict, dec });
   }
