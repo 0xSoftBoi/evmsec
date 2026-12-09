@@ -12,13 +12,13 @@ test("diagnose: no deliveries → never-filled", () => {
   assert.equal(d.deliveredValue, 0n);
 });
 
-test("diagnose: enough, on time → settled", () => {
+test("diagnose: enough, on time → delivery-complete", () => {
   const d = diagnose({
     amount: 1_000_000n,
     deadline: DEADLINE,
     toRecipient: [{ value: 1_000_000n, ts: before, tx: "0xfill" }],
   });
-  assert.equal(d.mode, "settled");
+  assert.equal(d.mode, "delivery-complete");
   assert.equal(d.tx, "0xfill");
 });
 
@@ -53,7 +53,7 @@ test("diagnose: multiple deliveries sum; completing tx is the one that crosses",
       { value: 50_000n, ts: before + 5, tx: "0xc" },
     ],
   });
-  assert.equal(d.mode, "settled");
+  assert.equal(d.mode, "delivery-complete");
   assert.equal(d.tx, "0xb"); // the one that reached 1_000_000
   assert.equal(d.deliveredValue, 1_050_000n);
 });
@@ -64,5 +64,5 @@ test("diagnose: deadline 0 (none declared) is always on time", () => {
     deadline: 0,
     toRecipient: [{ value: 1n, ts: after, tx: "0xx" }],
   });
-  assert.equal(d.mode, "settled");
+  assert.equal(d.mode, "delivery-complete");
 });

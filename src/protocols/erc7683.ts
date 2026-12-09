@@ -37,6 +37,7 @@ export const erc7683: Protocol = {
         orderId: parsed.args.orderId as string,
         user: ro.user as string,
         fillDeadline: Number(ro.fillDeadline),
+        originChainId: Number(ro.originChainId),
         outputs,
       };
     }

@@ -39,6 +39,8 @@ export interface CheckReport {
   /** human title, e.g. "Admin power". */
   title: string;
   severity: Severity;
+  /** True when the assessor itself failed; this is not a vulnerability verdict. */
+  executionError?: boolean;
   /** the one-line verdict. */
   summary: string;
   /** ordered, structured facts — addresses get explorer links in human output. */

@@ -9,7 +9,8 @@ inputs:
   args:
     description: >
       The evmsec command line to run, e.g. "audit 0xContract --chain ethereum"
-      or "solvency --all". The job fails (non-zero exit) when a check fails.
+      or "solvency --all". Arguments are parsed without invoking a shell. The job
+      fails (non-zero exit) when a check fails.
     required: true
   node-version:
     description: "Node.js version to run evmsec with."
@@ -35,4 +36,7 @@ runs:
 
     - name: Run evmsec
       shell: bash
-      run: node "${{ github.action_path }}/dist/index.js" ${{ inputs.args }}
+      env:
+        EVMSEC_ACTION_ARGS: ${{ inputs.args }}
+        EVMSEC_ACTION_PATH: ${{ github.action_path }}
+      run: node "$EVMSEC_ACTION_PATH/scripts/run-action.mjs"

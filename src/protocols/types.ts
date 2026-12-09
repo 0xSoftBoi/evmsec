@@ -12,6 +12,10 @@ export interface NormalizedOrder {
   user: string;
   /** unix seconds; 0 when the format declares no fill deadline. */
   fillDeadline: number;
+  /** Origin chain id, used to disambiguate protocol deposit/order identifiers. */
+  originChainId: number;
+  /** Optional hash of the origin message payload for protocols that expose it. */
+  messageHash?: string;
   /** the outputs the filler must deliver, already address- and native-resolved. */
   outputs: ExpectedOutput[];
 }
@@ -35,7 +39,7 @@ export interface Protocol {
   /** human label, e.g. "ERC-7683". */
   label: string;
   parseIntent(logs: readonly LogLike[], ctx: IntentContext): NormalizedOrder | null;
-  parseFill(logs: readonly LogLike[]): ObservedTransfer[];
+  parseFill(logs: readonly LogLike[], order?: NormalizedOrder): ObservedTransfer[];
 }
 
 export type { LogLike };

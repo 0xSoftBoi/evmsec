@@ -15,6 +15,8 @@ export interface ObservedTransfer {
   token: string;
   to: string;
   value: bigint;
+  /** True only when a protocol-native fill event was matched to the expected origin order. */
+  identityVerified?: boolean;
 }
 
 /** The minimal log shape protocol decoders need (an ethers `Log` satisfies it). */
@@ -54,7 +56,7 @@ export interface DeliveryCheck {
 }
 
 export interface OutputVerdict {
-  status: "settled" | "unsettled" | "anomaly";
+  status: "settled" | "fill-verified" | "unsettled" | "anomaly" | "unverified";
   anomalies: string[];
   warnings: string[];
 }
@@ -94,7 +96,7 @@ export function matchDelivery(expected: ExpectedOutput, transfers: ObservedTrans
  */
 export function classify(
   check: DeliveryCheck,
-  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint },
+  opts: { deadlineMet: boolean; finalized: boolean; expectedAmount: bigint; identityVerified?: boolean; settlementFinalityVerified?: boolean },
 ): OutputVerdict {
   const anomalies: string[] = [];
   const warnings: string[] = [];
@@ -115,7 +117,20 @@ export function classify(
         "confirm the order type (maxSpent is an upper bound, not always the exact amount)",
     );
   }
-  if (!opts.finalized) warnings.push("fill block is not yet beyond the finality depth");
+  if (!opts.finalized) warnings.push("fill block is not reported finalized by the execution-chain RPC");
 
-  return { status: anomalies.length ? "anomaly" : "settled", anomalies, warnings };
+  if (opts.identityVerified === false) {
+    warnings.push("delivery transfer observed, but protocol fill/message identity was not verified");
+  }
+  return {
+    status: anomalies.length
+      ? "anomaly"
+      : opts.identityVerified === false || !opts.finalized
+        ? "unverified"
+        : opts.settlementFinalityVerified === false
+          ? "fill-verified"
+          : "settled",
+    anomalies,
+    warnings,
+  };
 }

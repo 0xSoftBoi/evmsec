@@ -39,6 +39,11 @@ const TOOLS = [
           enum: CHAIN_KEYS,
           description: `Chain key (default ethereum). One of: ${CHAIN_KEYS.join(", ")}.`,
         },
+        checks: {
+          type: "array",
+          items: { type: "string", enum: CONTRACT_CHECKS.map((check) => check.id) },
+          description: "Optional subset of check IDs. Omit to run the complete contract check suite.",
+        },
       },
       required: ["address"],
     },
@@ -57,7 +62,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   try {
     if (name === "list_supported_chains") {
       const chains = CHAIN_KEYS.map((k) => ({ chain: k, chainId: CHAINS[k as keyof typeof CHAINS].chainId }));
-      return { content: [{ type: "text", text: JSON.stringify({ chains }, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify({ chains }, null, 2) }], structuredContent: { chains } };
     }
 
     if (name === "audit_contract") {
@@ -69,8 +74,21 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const c = chain(chainKey);
       const provider = getProvider(c);
       const target = requireAddress(address);
+      const requestedChecks = (args as { checks?: unknown }).checks;
+      if (
+        requestedChecks !== undefined &&
+        (!Array.isArray(requestedChecks) || requestedChecks.some((id) => typeof id !== "string"))
+      )
+        throw new Error("checks must be an array of check IDs");
+      const validIds = new Set(CONTRACT_CHECKS.map((check) => check.id));
+      const unknownIds = ((requestedChecks ?? []) as string[]).filter((id) => !validIds.has(id));
+      if (unknownIds.length)
+        throw new Error("unknown check ID(s): " + unknownIds.join(", ") + "; supported: " + [...validIds].join(", "));
+      const selectedChecks = requestedChecks?.length
+        ? CONTRACT_CHECKS.filter((check) => (requestedChecks as string[]).includes(check.id))
+        : CONTRACT_CHECKS;
       const opts: CheckOptions = { failOn: "critical" };
-      const { reports } = await assessTarget(CONTRACT_CHECKS, provider, c, target, opts);
+      const { reports } = await assessTarget(selectedChecks, provider, c, target, opts);
 
       if (reports.length === 0) {
         const text = JSON.stringify(
@@ -78,7 +96,21 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           null,
           2,
         );
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            address: target,
+            chain: c.key,
+            overall: "skip",
+            findings: [],
+            completeness: {
+              requestedChecks: selectedChecks.map((check) => check.id),
+              completedChecks: [],
+              incomplete: false,
+            },
+            note: "no code at address (EOA or self-destructed)",
+          },
+        };
       }
 
       const overall = worstSeverity(reports);
@@ -89,13 +121,20 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         findings: reports.map((r) => ({
           check: r.id,
           severity: r.severity,
+          executionError: r.executionError ?? false,
           summary: r.summary,
           evidence: r.evidence,
+          notes: r.notes,
         })),
+        completeness: {
+          requestedChecks: selectedChecks.map((check) => check.id),
+          completedChecks: reports.map((report) => report.id),
+          incomplete: reports.some((report) => report.executionError === true),
+        },
         disclaimer:
           "Heuristic aggregate of on-chain reads, not a substitute for an audit. An on-chain EOA may be backed by off-chain MPC/HSM custody evmsec cannot see.",
       };
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result };
     }
 
     throw new Error(`unknown tool: ${name}`);

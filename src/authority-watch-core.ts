@@ -32,6 +32,13 @@ export interface AuthoritySnapshot {
   threshold?: number;
   /** Safe only: sorted EIP-55 enabled modules. */
   modules?: string[];
+  /** Safe only: whether enabled-module enumeration completed successfully. */
+  modulesStatus?: "complete" | "unavailable" | "truncated";
+  /** Safe guard address; zero means no guard, null means unreadable. */
+  guard?: string | null;
+  /** Safe fallback handler address; zero means none, null means unreadable. */
+  fallbackHandler?: string | null;
+  extensionsStatus?: "complete" | "partial";
   /** Timelock only: configured min delay, seconds. */
   minDelaySec?: number;
   /** EOA only: EIP-7702 delegate target, if the EOA has delegated code. */
@@ -90,6 +97,10 @@ export function diffSnapshots(base: AuthoritySnapshot, current: AuthoritySnapsho
   push("owners", fmtList(base.owners), fmtList(current.owners));
   push("threshold", String(base.threshold ?? "—"), String(current.threshold ?? "—"));
   push("modules", fmtList(base.modules), fmtList(current.modules));
+  push("modulesStatus", base.modulesStatus ?? "unknown", current.modulesStatus ?? "unknown");
+  push("guard", base.guard ?? "unknown", current.guard ?? "unknown");
+  push("fallbackHandler", base.fallbackHandler ?? "unknown", current.fallbackHandler ?? "unknown");
+  push("extensionsStatus", base.extensionsStatus ?? "unknown", current.extensionsStatus ?? "unknown");
   push("minDelaySec", String(base.minDelaySec ?? "—"), String(current.minDelaySec ?? "—"));
   push("delegation", base.delegation ?? "—", current.delegation ?? "—");
   return drifts;

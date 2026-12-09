@@ -84,9 +84,33 @@ test("classify: under-ceiling delivery is a warning, not an anomaly", () => {
   assert.ok(v.warnings.some((w) => w.includes("maxSpent")));
 });
 
-test("classify: non-final fill flagged as a warning", () => {
+test("classify: non-final fill is unverified even when confirmation depth is sufficient", () => {
   const c = matchDelivery(output(), [{ token: USDC, to: ALICE, value: 1_000_000n }]);
   const v = classify(c, { deadlineMet: true, finalized: false, expectedAmount: 1_000_000n });
-  assert.equal(v.status, "settled");
+  assert.equal(v.status, "unverified");
   assert.ok(v.warnings.some((w) => w.includes("finality")));
+});
+
+test("classify: transfer without protocol message identity is unverified", () => {
+  const c = matchDelivery(output(), [{ token: USDC, to: ALICE, value: 1_000_000n }]);
+  const v = classify(c, {
+    deadlineMet: true,
+    finalized: true,
+    expectedAmount: 1_000_000n,
+    identityVerified: false,
+  });
+  assert.equal(v.status, "unverified");
+  assert.ok(v.warnings.some((w) => w.includes("message identity")));
+});
+
+test("classify: finalized protocol fill without settlement proof is fill-verified, not settled", () => {
+  const c = matchDelivery(output(), [{ token: USDC, to: ALICE, value: 1_000_000n }]);
+  const v = classify(c, {
+    deadlineMet: true,
+    finalized: true,
+    expectedAmount: 1_000_000n,
+    identityVerified: true,
+    settlementFinalityVerified: false,
+  });
+  assert.equal(v.status, "fill-verified");
 });

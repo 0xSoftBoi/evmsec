@@ -2,6 +2,7 @@ import { Contract, formatUnits } from "ethers";
 import { ChainConfig, chain, chainById } from "../config.js";
 import { ERC20_ABI, getBlockCached, getProvider, shortAddr, txLink, withRetry } from "../lib.js";
 import { ExpectedOutput, classify, matchDelivery } from "../settlement-core.js";
+import { assessFinality, protocolFinalityPolicy } from "../finality-core.js";
 import { DEFAULT_PROTOCOL, NormalizedOrder, getProtocol } from "../protocols/index.js";
 import { FillCandidate, chunkRange, selectFillTx } from "../discovery-core.js";
 import { Delivery, diagnose } from "../diagnose-core.js";
@@ -29,6 +30,7 @@ export async function settlement(args: string[]): Promise<void> {
   }
 
   const proto = getProtocol(o.protocol ?? DEFAULT_PROTOCOL);
+  const protocolPolicy = protocolFinalityPolicy(proto.key);
   const src = chain(o.sourceChain);
 
   const intentReceipt = await withRetry(() => getProvider(src).getTransactionReceipt(o.intentTx!), {
@@ -65,17 +67,17 @@ export async function settlement(args: string[]): Promise<void> {
 
   const fillReceipt = await withRetry(() => destProvider.getTransactionReceipt(fillTx!), { label: "fill receipt" });
   if (!fillReceipt) throw new Error(`fill tx not found on ${destChain.name}: ${fillTx}`);
-  const transfers = proto.parseFill(fillReceipt.logs);
+  const transfers = proto.parseFill(fillReceipt.logs, order);
   const fillBlock = fillReceipt.blockNumber;
-  const [fillTs, destHead] = await Promise.all([
+  const [fillTs, finality] = await Promise.all([
     getBlockCached(destProvider, destChain.key, fillBlock).then((b) => b.timestamp),
-    withRetry(() => destProvider.getBlockNumber(), { label: "dest head" }),
+    assessFinality(destProvider, destChain.key, fillBlock, o.finalityDepth),
   ]);
-  const finalized = destHead - fillBlock >= o.finalityDepth;
+  const finalized = finality.status === "finalized";
   const fillDeadline = order.fillDeadline;
   const deadlineMet = fillDeadline === 0 || fillTs <= fillDeadline;
 
-  const decimalsCache = new Map<string, number>();
+  const decimalsCache = new Map<string, number | null>();
 
   const results: OutResult[] = [];
   for (const out of onDest) {
@@ -92,7 +94,19 @@ export async function settlement(args: string[]): Promise<void> {
       continue;
     }
     const check = matchDelivery(out, transfers);
-    const verdict = classify(check, { deadlineMet, finalized, expectedAmount: out.amount });
+    // Only adapters with an exact destination fill-event match can authenticate
+    // the transfer. Across currently implements this; ERC-7683 and CoW do not.
+    const identityVerified = transfers.some((transfer) => transfer.identityVerified === true);
+    const verdict = classify(check, {
+      deadlineMet,
+      finalized,
+      expectedAmount: out.amount,
+      identityVerified,
+      settlementFinalityVerified: protocolPolicy.settlementFinality !== "not-assessed",
+    });
+    if (finality.status !== "finalized") {
+      verdict.warnings.push(`execution finality: ${finality.status} — ${finality.note}`);
+    }
     const dec = await tokenDecimals(destChain, out.token, decimalsCache);
     results.push({ out, check, verdict, dec });
   }
@@ -111,12 +125,16 @@ export async function settlement(args: string[]): Promise<void> {
           fillDeadline,
           deadlineMet,
           finalized,
+          finality,
+          messageIdentityVerified: results.length > 0 && results.every((result) => !result.native && transfers.some((t) => t.identityVerified === true)),
+          protocolFinalityPolicy: protocolPolicy,
           outputs: results.map((r) => ({
             token: r.out.token,
             recipient: r.out.recipient,
             expected: r.out.amount.toString(),
             delivered: r.native ? null : r.check?.deliveredValue.toString(),
             status: r.verdict.status,
+            identityVerified: !r.native && transfers.some((transfer) => transfer.identityVerified === true),
             anomalies: r.verdict.anomalies,
             warnings: r.verdict.warnings,
           })),
@@ -126,6 +144,11 @@ export async function settlement(args: string[]): Promise<void> {
       ),
     );
   } else {
+    console.log(
+      `Execution-chain finality: ${finality.status} (${finality.chainPolicy}); bridge settlement finality: not assessed.`,
+    );
+    console.log(`  ${finality.note}`);
+    console.log(`  Protocol message identity: ${transfers.some((transfer) => transfer.identityVerified === true) ? "matched to protocol fill event" : "not verified by current adapter"}.`);
     render(proto.label, src, destChain, order, fillTx, fillBlock, fillTs, fillDeadline, results);
   }
 
@@ -161,6 +184,7 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
 
   const candidates: FillCandidate[] = [];
   let scanned = 0;
+  const failedRanges: string[] = [];
   for (const [lo, hi] of chunkRange(from, head, SCAN_CHUNK)) {
     try {
       const logs = await withRetry(() => token.queryFilter(filter, lo, hi), { label: "fill scan" });
@@ -175,9 +199,17 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
         });
       }
       scanned++;
-    } catch {
-      // node rejected this range (cap/timeout) — skip the chunk, keep scanning
+    } catch (error) {
+      failedRanges.push(`${lo}-${hi}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  if (failedRanges.length > 0) {
+    throw new Error(
+      `fill scan incomplete: ${failedRanges.length} range(s) failed (${failedRanges.slice(0, 5).join("; ")}). ` +
+        `Scanned ${scanned} range(s); refusing to claim that no fill exists or select a potentially non-earliest fill. ` +
+        `Use a reliable archive/indexer RPC or reduce EVMSEC_SCAN_CHUNK.`,
+    );
   }
 
   const match = selectFillTx(target, candidates);
@@ -194,7 +226,7 @@ async function discoverFillTx(destChain: ChainConfig, onDest: ExpectedOutput[], 
 /**
  * `--diagnose`: scan the destination for the expected token's deliveries to the
  * recipient and classify why the intent did (or didn't) settle. Exits non-zero
- * on any non-`settled` verdict.
+ * on any non-`delivery-complete` verdict.
  */
 async function runDiagnose(
   destChain: ChainConfig,
@@ -214,6 +246,7 @@ async function runDiagnose(
   const filter = token.filters.Transfer(null, target.recipient);
 
   const deliveries: Delivery[] = [];
+  const failedRanges: string[] = [];
   for (const [lo, hi] of chunkRange(from, head, SCAN_CHUNK)) {
     try {
       const logs = await withRetry(() => token.queryFilter(filter, lo, hi), { label: "diagnose scan" });
@@ -222,13 +255,20 @@ async function runDiagnose(
         const ts = (await getBlockCached(provider, destChain.key, ev.blockNumber)).timestamp;
         deliveries.push({ value: ev.args.value, ts, tx: ev.transactionHash });
       }
-    } catch {
-      // node rejected this range — skip, continue best-effort
+    } catch (error) {
+      failedRanges.push(`${lo}-${hi}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
+  if (failedRanges.length > 0) {
+    throw new Error(
+      `diagnosis scan incomplete: ${failedRanges.length} range(s) failed (${failedRanges.slice(0, 5).join("; ")}). ` +
+        `Refusing to classify an incomplete event history. Use a reliable archive/indexer RPC or reduce EVMSEC_SCAN_CHUNK.`,
+    );
+  }
+
   const d = diagnose({ amount: target.amount, deadline: order.fillDeadline, toRecipient: deliveries });
-  const mark = d.mode === "settled" ? "✓" : "✗";
+  const mark = d.mode === "delivery-complete" ? "✓" : "✗";
 
   if (json) {
     console.log(
@@ -259,7 +299,7 @@ async function runDiagnose(
     console.log();
   }
 
-  if (d.mode !== "settled") process.exitCode = 1;
+  if (d.mode !== "delivery-complete") process.exitCode = 1;
 }
 
 function resolveDestChain(destChainKey: string | undefined, outputs: ExpectedOutput[]): ChainConfig {
@@ -276,16 +316,19 @@ function resolveDestChain(destChainKey: string | undefined, outputs: ExpectedOut
   );
 }
 
-async function tokenDecimals(c: ChainConfig, token: string, cache: Map<string, number>): Promise<number> {
+async function tokenDecimals(c: ChainConfig, token: string, cache: Map<string, number | null>): Promise<number | null> {
   const key = `${c.key}:${token.toLowerCase()}`;
   let d = cache.get(key);
   if (d === undefined) {
     try {
-      d = Number(
-        await withRetry(() => new Contract(token, ERC20_ABI, getProvider(c)).decimals(), { label: "decimals" }),
-      );
+      const raw = await withRetry(() => new Contract(token, ERC20_ABI, getProvider(c)).decimals(), {
+        label: "decimals",
+      });
+      const parsed = Number(raw);
+      d = Number.isInteger(parsed) && parsed >= 0 && parsed <= 255 ? parsed : null;
     } catch {
-      d = 18;
+      // Never invent token precision. The raw integer amount remains authoritative.
+      d = null;
     }
     cache.set(key, d);
   }
@@ -299,7 +342,7 @@ interface OutResult {
   native?: boolean;
   check?: ReturnType<typeof matchDelivery>;
   verdict: ReturnType<typeof classify>;
-  dec?: number;
+  dec?: number | null;
 }
 
 function render(
@@ -325,9 +368,12 @@ function render(
   console.log(`  deadline    ${deadlineStr}`);
 
   for (const r of results) {
-    const mark = r.verdict.status === "settled" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
+    const mark = r.verdict.status === "settled" || r.verdict.status === "fill-verified" ? "✓" : r.verdict.status === "anomaly" ? "⚠" : "✗";
     const tokenLabel = r.native ? "native" : shortAddr(r.out.token);
-    const fmt = (v: bigint): string => (r.dec !== undefined ? formatUnits(v, r.dec) : v.toString());
+    const fmt = (v: bigint): string =>
+      r.dec !== undefined && r.dec !== null
+        ? formatUnits(v, r.dec)
+        : `${v.toString()} (raw units; decimals unavailable)`;
     console.log(
       `\n  ${mark} output → ${shortAddr(r.out.recipient)}  (${tokenLabel})  [${r.verdict.status.toUpperCase()}]`,
     );

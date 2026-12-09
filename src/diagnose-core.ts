@@ -8,7 +8,7 @@
  * command; this is the testable decision step.
  */
 
-export type FailureMode = "settled" | "filled-late" | "underfilled" | "never-filled";
+export type FailureMode = "delivery-complete" | "filled-late" | "underfilled" | "never-filled";
 
 /** One observed delivery of the expected token to the recipient. */
 export interface Delivery {
@@ -31,7 +31,7 @@ export interface Diagnosis {
  *   - none at all        → never-filled (could also be a wrong-recipient fill —
  *                          inspect; distinguishing needs a full token-transfer scan)
  *   - some but < amount  → underfilled
- *   - >= amount, on time → settled
+ *   - >= amount, on time → delivery-complete
  *   - >= amount, late    → filled-late
  */
 export function diagnose(args: {
@@ -79,7 +79,7 @@ export function diagnose(args: {
   const onTime = args.deadline === 0 || completing.ts <= args.deadline;
   if (onTime) {
     return {
-      mode: "settled",
+      mode: "delivery-complete",
       tx: completing.tx,
       deliveredValue: total,
       evidence: [`delivery reached ${args.amount} at ${iso(completing.ts)} in ${completing.tx}`],
