@@ -16,29 +16,43 @@ function provider(head: number, finalized: number | null, tagError = false) {
 }
 
 test("finality: only the explicit finalized tag yields finalized", async () => {
-  const result = await assessFinality(provider(120, 110) as never, 100, 12);
+  const result = await assessFinality(provider(120, 110) as never, "ethereum", 100, 12);
   assert.equal(result.status, "finalized");
   assert.equal(result.confirmations, 21);
   assert.equal(result.scope, "execution-chain-only");
 });
 
 test("finality: confirmation depth is confirmed, never finalized", async () => {
-  const result = await assessFinality(provider(111, 99) as never, 100, 12);
+  const result = await assessFinality(provider(111, 99) as never, "ethereum", 100, 12);
   assert.equal(result.status, "confirmed");
   assert.equal(result.finalizedBlock, 99);
 });
 
 test("finality: unsupported finalized tag does not turn depth into finality", async () => {
-  const result = await assessFinality(provider(120, null, true) as never, 100, 12);
+  const result = await assessFinality(provider(120, null, true) as never, "arbitrum", 100, 12);
   assert.equal(result.status, "confirmed");
   assert.equal(result.finalizedTagSupported, false);
 });
 
 test("finality: insufficient confirmations remain pending", async () => {
-  const result = await assessFinality(provider(103, 99) as never, 100, 12);
+  const result = await assessFinality(provider(103, 99) as never, "base", 100, 12);
   assert.equal(result.status, "pending");
 });
 
 test("finality: invalid depth is rejected", async () => {
-  await assert.rejects(() => assessFinality(provider(10, 10) as never, 1, 0), /positive integer/);
+  await assert.rejects(() => assessFinality(provider(10, 10) as never, "ethereum", 1, 0), /positive integer/);
+});
+
+test("finality: rollup finalized tag is explicitly execution-only", async () => {
+  const result = await assessFinality(provider(120, 110) as never, "optimism", 100, 12);
+  assert.equal(result.status, "finalized");
+  assert.equal(result.chainPolicy, "rollup-execution-tag-only");
+  assert.equal(result.settlementFinality, "not-assessed");
+  assert.match(result.note, /L1 data availability/);
+});
+
+test("finality: Polygon checkpoint semantics are not inferred from execution tag", async () => {
+  const result = await assessFinality(provider(120, 110) as never, "polygon", 100, 12);
+  assert.equal(result.chainPolicy, "polygon-checkpoint-not-assessed");
+  assert.match(result.note, /checkpoint/);
 });
