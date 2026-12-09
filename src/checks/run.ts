@@ -23,7 +23,7 @@ export interface TargetAssessment {
 
 /**
  * Build the shared context for one target (bytecode fetched **once**) and run the
- * applicable checks against it, isolating a per-check failure as a `skip` report.
+ * applicable checks against it, isolating a per-check failure as an explicit, blocking execution-error report.
  * The reusable core behind `runChecks` (CLI), `deps` (many targets), and the MCP
  * server. Returns an empty `reports` array when nothing applies (an EOA).
  */
@@ -45,10 +45,11 @@ export async function assessTarget(
       return {
         id: ch.id,
         title: ch.title,
-        severity: "skip",
-        summary: `could not run: ${err instanceof Error ? err.message : String(err)}`,
+        severity: "critical",
+        executionError: true,
+        summary: `CHECK EXECUTION ERROR — could not run: ${err instanceof Error ? err.message : String(err)}`,
         evidence: {},
-        notes: [],
+        notes: ["The result is incomplete. Treat this audit as failed; do not interpret this as a clean or skipped check."],
       };
     }
   });
