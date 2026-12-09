@@ -128,3 +128,26 @@ test("across.parseFill: rejects a different deposit id", () => {
   const transfers = across.parseFill(modernFillLogs(43n), order!);
   assert.equal(transfers[0].identityVerified, false);
 });
+
+test("across.parseFill: rejects a different origin chain id", () => {
+  const parsed = across.parseIntent([modernLog()], { srcChainId: 1 });
+  assert.ok(parsed);
+  const transfers = across.parseFill(modernFillLogs(), { ...parsed!, originChainId: 10 });
+  assert.equal(transfers[0].identityVerified, false);
+});
+
+test("across.parseFill: rejects a different message hash", () => {
+  const parsed = across.parseIntent([modernLog()], { srcChainId: 1 });
+  assert.ok(parsed);
+  const fill = iface.encodeEventLog("FilledRelay", [
+    b32(USDC), b32(OUT), 1_000_000n, 990_000n, 1n, 1n, 42n, 1_900_000_000, 0,
+    b32(ALICE), b32(ALICE), b32(ALICE), b32(ALICE), keccak256("0xabcd"),
+    ["0x" + "00".repeat(32), "0x" + "00".repeat(32), 0n, 0],
+  ]);
+  const transfer = iface.encodeEventLog("Transfer", [ALICE, ALICE, 990_000n]);
+  const logs = [
+    { address: OUT, topics: transfer.topics, data: transfer.data },
+    { address: ADDR, topics: fill.topics, data: fill.data },
+  ];
+  assert.equal(across.parseFill(logs, parsed!)[0].identityVerified, false);
+});
