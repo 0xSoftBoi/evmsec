@@ -90,3 +90,15 @@ test("classify: non-final fill flagged as a warning", () => {
   assert.equal(v.status, "settled");
   assert.ok(v.warnings.some((w) => w.includes("finality")));
 });
+
+test("classify: transfer without protocol message identity is unverified", () => {
+  const c = matchDelivery(output(), [{ token: USDC, to: ALICE, value: 1_000_000n }]);
+  const v = classify(c, {
+    deadlineMet: true,
+    finalized: true,
+    expectedAmount: 1_000_000n,
+    identityVerified: false,
+  });
+  assert.equal(v.status, "unverified");
+  assert.ok(v.warnings.some((w) => w.includes("message identity")));
+});
