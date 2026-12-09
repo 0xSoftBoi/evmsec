@@ -142,8 +142,8 @@ test("across.parseFill: rejects a different message hash", () => {
   assert.ok(parsed);
   const fill = iface.encodeEventLog("FilledRelay", [
     b32(USDC), b32(OUT), 1_000_000n, 990_000n, 1n, 1n, 42n, 1_900_000_000, 0,
-    b32(ALICE), b32(ALICE), b32(ALICE), b32(ALICE), "0x" + "00".repeat(32),
-    [b32(ALICE), "0x" + "00".repeat(32), 990_000n, 0],
+    b32(ALICE), b32(ALICE), b32(ALICE), b32(ALICE), "0x" + "01".repeat(32),
+    [b32(ALICE), "0x" + "01".repeat(32), 990_000n, 0],
   ]);
   const transfer = iface.encodeEventLog("Transfer", [ALICE, ALICE, 990_000n]);
   const logs = [
