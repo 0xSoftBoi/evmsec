@@ -20,7 +20,7 @@ function tokenize(input) {
       started = true;
       continue;
     }
-    if (ch === "\\\\" && quote !== "'") {
+    if (ch === "\\" && quote !== "'") {
       escaped = true;
       started = true;
       continue;
