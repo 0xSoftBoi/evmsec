@@ -96,7 +96,8 @@ async function querySourcify(
 async function queryEtherscan(chainId: number, address: string, key?: string): Promise<EtherscanSignal> {
   if (!key) return undefined;
   const url =
-    `${ETHERSCAN_V2}?chainid=${chainId}&module=contract&action=getsourcecode` + `&address=${address}&apikey=${key}`;
+    `${ETHERSCAN_V2}?chainid=${chainId}&module=contract&action=getsourcecode` +
+    `&address=${address}&apikey=${encodeURIComponent(key)}`;
   try {
     const res = await httpGet(url);
     if (!res.ok) return "unreachable";

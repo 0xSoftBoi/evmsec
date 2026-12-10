@@ -129,12 +129,12 @@ export interface OracleSourceVerdict {
   fail: boolean;
   oracleCount: number | null;
   method?: OracleSourceMethod;
-  /** the feed is fed by fewer than `minOracles` oracles (1 = single-source). */
+  /** the feed is fed by fewer than `minOracles` oracles but at least one (1 = single-source). A count of 0 is not single-source — nothing feeds the price at all — and is flagged by the 0-oracle finding instead. */
   singleSource: boolean;
   belowFloor: boolean;
   /** the count could not be read — decentralization unverified, never clean. */
   countUnknown: boolean;
-  /** |primary − compare| / |primary|, percent (2dp), or null when uncheckable. */
+  /** |primary − compare| / |primary|, percent (2dp, rounded to nearest), or null when uncheckable. */
   deviationPct: number | null;
   /** deviation past `maxDeviationPct`. */
   deviationOver: boolean;
@@ -144,10 +144,13 @@ export interface OracleSourceVerdict {
 }
 
 /**
- * |primary − compare| / |primary| in percent (2dp), after normalizing both
- * answers to the higher of the two decimal scales. Null when either answer
- * is non-positive or a decimals value is missing — deviation is meaningless
- * then, and the caller reports it as unknown rather than as a number.
+ * |primary − compare| / |primary| in percent (2dp, rounded to nearest),
+ * after normalizing both answers to the higher of the two decimal scales.
+ * Null when either answer is non-positive or a decimals value is missing —
+ * deviation is meaningless then, and the caller reports it as unknown rather
+ * than as a number. Display only: the over-threshold verdict never uses this
+ * value — see `deviationOverThreshold` — because a 2dp reading floors a true
+ * 2.0049% deviation to 2.00% and would let it pass a 2% max.
  */
 export function deviationPct(
   primary: { answer: bigint; decimals?: number },
@@ -159,7 +162,32 @@ export function deviationPct(
   const a = primary.answer * 10n ** BigInt(scale - primary.decimals);
   const b = compare.answer * 10n ** BigInt(scale - compare.decimals);
   const diff = a > b ? a - b : b - a;
-  return Number((diff * 10000n) / a) / 100;
+  // Round to nearest 0.01pp (add half the divisor before dividing).
+  return Number((diff * 10000n + a / 2n) / a) / 100;
+}
+
+/**
+ * Exact over-threshold test for the same deviation, in integer arithmetic:
+ * |primary − compare| / |primary| > maxDeviationPct / 100, with the threshold
+ * scaled to integer micro-percent so the comparison stays exact. A 2dp
+ * reading cannot decide this — a true deviation of 2.0049% reads 2.00% at 2dp
+ * and would pass a 2% max. Null when the deviation is uncomputable (same
+ * conditions as `deviationPct`).
+ */
+export function deviationOverThreshold(
+  primary: { answer: bigint; decimals?: number },
+  compare: { answer: bigint; decimals?: number },
+  maxDeviationPct: number,
+): boolean | null {
+  if (primary.answer <= 0n || compare.answer <= 0n) return null;
+  if (primary.decimals === undefined || compare.decimals === undefined) return null;
+  const scale = Math.max(primary.decimals, compare.decimals);
+  const a = primary.answer * 10n ** BigInt(scale - primary.decimals);
+  const b = compare.answer * 10n ** BigInt(scale - compare.decimals);
+  const diff = a > b ? a - b : b - a;
+  // diff / a > maxDeviationPct / 100  ⟺  diff * 100_000_000 > thresholdMicro * a
+  const thresholdMicro = Math.round(maxDeviationPct * 1_000_000);
+  return diff * 100_000_000n > BigInt(thresholdMicro) * a;
 }
 
 /**
@@ -179,7 +207,10 @@ export function classifyOracleSource(input: OracleSourceInput): OracleSourceVerd
 
   const countUnknown = input.oracleCount === null;
   const belowFloor = input.oracleCount !== null && input.oracleCount >= 0 && input.oracleCount < minOracles;
-  const singleSource = belowFloor;
+  // 0 oracles is not single-source — nothing feeds the price at all. It is
+  // still below the floor (and critical, via the 0-oracle branch below); only
+  // the label changes.
+  const singleSource = belowFloor && input.oracleCount !== 0;
 
   if (countUnknown) {
     risk = "elevated";
@@ -238,12 +269,16 @@ export function classifyOracleSource(input: OracleSourceInput): OracleSourceVerd
         findings.push(
           "deviation cannot be computed (non-positive answer or unknown decimals) — compare feed unusable for cross-checking.",
         );
-      } else if (deviation > maxDeviationPct) {
+      } else if (deviationOverThreshold(input.primary, input.compare, maxDeviationPct)) {
         deviationOver = true;
         risk = "critical";
         fail = true;
+        // The 2dp reading is display-only and can equal the max while the true
+        // deviation is past it (e.g. 2.0049% reads 2.00%), so the finding
+        // states the verdict without restating the rounded number as if it
+        // were the deviation.
         findings.push(
-          `feeds disagree by ${deviation}% (max ${maxDeviationPct}%) — the two feeds for this asset cannot both be right; one of them is wrong or stale.`,
+          `feeds disagree past the ${maxDeviationPct}% maximum (2dp reading: ${deviation}%) — the two feeds for this asset cannot both be right; one of them is wrong or stale.`,
         );
       } else {
         findings.push(`feeds agree within ${deviation}% (max ${maxDeviationPct}%).`);

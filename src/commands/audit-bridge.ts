@@ -72,7 +72,8 @@ interface Parsed {
   failOn: Severity;
 }
 
-function parse(args: string[], usage: string): Parsed {
+/** Parse audit-bridge args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[], usage: string): Parsed {
   let routeId: string | undefined;
   let json = false;
   let sarif = false;
@@ -96,7 +97,14 @@ function parse(args: string[], usage: string): Parsed {
       const next = args[++i] as Severity;
       if (!SEVERITIES.includes(next)) throw new Error(`--fail-on must be one of: ${SEVERITIES.join(", ")}`);
       failOn = next;
-    } else if (!a.startsWith("-") && !routeId) routeId = a;
+    } else if (a.startsWith("-")) {
+      // A mistyped flag used to be silently ignored. Fail loudly instead.
+      throw new Error(`unknown flag "${a}"\n${usage}`);
+    } else if (!routeId) {
+      routeId = a;
+    } else {
+      throw new Error(`unexpected argument "${a}"\n${usage}`);
+    }
   }
 
   if (!routeId) throw new Error(usage);

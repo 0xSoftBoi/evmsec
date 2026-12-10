@@ -148,8 +148,10 @@ function readManifest(file: string): unknown {
   }
 }
 
-function parse(args: string[]): { file: string; json: boolean; sarif: boolean; failOn: Severity } {
+/** Parse deps args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): { file: string; json: boolean; sarif: boolean; failOn: Severity } {
   let file = process.env.EVMSEC_DEPS ?? "deps.json";
+  let fileFromArgs = false;
   let json = false;
   let sarif = false;
   let failOn: Severity = "critical";
@@ -159,13 +161,26 @@ function parse(args: string[]): { file: string; json: boolean; sarif: boolean; f
       const next = args[i + 1];
       if (next === undefined || next.startsWith("-")) throw new Error("--file requires a path");
       file = args[++i];
+      fileFromArgs = true;
     } else if (a === "--json") json = true;
     else if (a === "--sarif") sarif = true;
     else if (a === "--fail-on") {
       const next = args[++i] as Severity;
       if (!SEVERITIES.includes(next)) throw new Error(`--fail-on must be one of: ${SEVERITIES.join(", ")}`);
       failOn = next;
-    } else if (!a.startsWith("-")) file = a;
+    } else if (a.startsWith("-")) {
+      // A mistyped flag used to be silently ignored. Fail loudly instead.
+      throw new Error(
+        `unknown flag "${a}" — usage: evmsec deps [manifest] [--file <path>] [--fail-on <sev>] [--json|--sarif]`,
+      );
+    } else if (!fileFromArgs) {
+      file = a;
+      fileFromArgs = true;
+    } else {
+      throw new Error(
+        `unexpected argument "${a}" — deps takes a single manifest path (usage: evmsec deps [manifest] [--file <path>] [--fail-on <sev>] [--json|--sarif])`,
+      );
+    }
   }
   return { file, json, sarif, failOn };
 }

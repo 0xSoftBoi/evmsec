@@ -17,9 +17,11 @@ import { classifyScheme, SchemeVerdict } from "../pq-core.js";
  * Exit code is non-zero when quantum-vulnerable, so it drops into CI like
  * `solvency`.
  */
+const USAGE = "usage: evmsec pq-readiness <address> [--chain ethereum] [--json]";
+
 export async function pqReadiness(args: string[]): Promise<void> {
   const { address, chainKey, json } = parse(args);
-  if (!address) throw new Error("usage: evmsec pq-readiness <address> [--chain ethereum] [--json]");
+  if (!address) throw new Error(USAGE);
 
   const c = chain(chainKey);
   const provider = getProvider(c);
@@ -75,7 +77,8 @@ function print(chainName: string, target: string, link: string, v: SchemeVerdict
   console.log(`  Verify against the verifier's source before acting.\n`);
 }
 
-function parse(args: string[]): { address?: string; chainKey: string; json: boolean } {
+/** Parse pq-readiness args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): { address?: string; chainKey: string; json: boolean } {
   let address: string | undefined;
   let chainKey = "ethereum";
   let json = false;
@@ -87,7 +90,15 @@ function parse(args: string[]): { address?: string; chainKey: string; json: bool
       }
       chainKey = args[++i];
     } else if (args[i] === "--json") json = true;
-    else if (!address) address = args[i];
+    else if (args[i].startsWith("-")) {
+      // A mistyped flag used to be silently ignored (or, with no address yet,
+      // swallowed as the address). Fail loudly instead.
+      throw new Error(`unknown flag "${args[i]}"\n${USAGE}`);
+    } else if (!address) {
+      address = args[i];
+    } else {
+      throw new Error(`unexpected argument "${args[i]}"\n${USAGE}`);
+    }
   }
   return { address, chainKey, json };
 }

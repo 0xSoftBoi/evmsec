@@ -15,14 +15,15 @@ import { getLayer } from "../message-layers/index.js";
  * Exit code is non-zero unless the message is confirmed verified — so an
  * unattested or unrelayed message fails a CI gate.
  */
+const USAGE =
+  "usage: evmsec message-proof --layer <hyperlane|wormhole> --chain <dest-chain> " +
+  "[--id <messageId>] [--vaa <0x..>] [--contract <addr>] [--json]\n" +
+  "  hyperlane: --id <bytes32 message id>   ·   wormhole: --vaa <0x encoded VAA>";
+
 export async function messageProof(args: string[]): Promise<void> {
   const o = parse(args);
   if (!o.layer) {
-    throw new Error(
-      "usage: evmsec message-proof --layer <hyperlane|wormhole> --chain <dest-chain> " +
-        "[--id <messageId>] [--vaa <0x..>] [--contract <addr>] [--json]\n" +
-        "  hyperlane: --id <bytes32 message id>   ·   wormhole: --vaa <0x encoded VAA>",
-    );
+    throw new Error(USAGE);
   }
 
   const layer = getLayer(o.layer);
@@ -64,7 +65,8 @@ function print(c: ChainConfig, contract: string, label: string, v: MessageProofV
   );
 }
 
-function parse(args: string[]): {
+/** Parse message-proof args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): {
   layer?: string;
   chainKey: string;
   id?: string;
@@ -97,6 +99,10 @@ function parse(args: string[]): {
       case "--json":
         o.json = true;
         break;
+      default:
+        // The switch used to have no default: any unknown flag (or stray
+        // positional) was silently ignored. Fail loudly instead.
+        throw new Error(`${args[i].startsWith("-") ? "unknown flag" : "unexpected argument"} "${args[i]}"\n${USAGE}`);
     }
   }
   return o;

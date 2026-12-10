@@ -22,6 +22,11 @@ import { AGGREGATOR_ABI, fmtUsd, priceRouteFor, priceFromHops, usdValue, type Ho
 /** How many routes `--all` checks at once (override via EVMSEC_CONCURRENCY). */
 const ROUTE_CONCURRENCY = Number(process.env.EVMSEC_CONCURRENCY) || 5;
 
+const USAGE =
+  "usage: evmsec solvency <route-id> | --all | " +
+  "--lock-chain <c> --escrow 0x.. --token 0x.. --mint-chain <c> --minted 0x.. " +
+  "[--since <block|date>] [--watch [--interval 60] [--webhook URL]] [--min-ratio 100] [--json]";
+
 export interface SolvencyResult {
   id: string;
   bridge: string;
@@ -67,11 +72,7 @@ export async function solvency(args: string[]): Promise<void> {
   else if (opts.all) routes = loadRoutes();
   else if (opts.id) routes = [findRoute(opts.id)];
   else {
-    throw new Error(
-      "usage: evmsec solvency <route-id> | --all | " +
-        "--lock-chain <c> --escrow 0x.. --token 0x.. --mint-chain <c> --minted 0x.. " +
-        "[--since <block|date>] [--watch [--interval 60] [--webhook URL]] [--min-ratio 100] [--json]",
-    );
+    throw new Error(USAGE);
   }
 
   if (opts.watch) {
@@ -603,7 +604,8 @@ interface Opts {
   adHoc?: Route;
 }
 
-function parse(args: string[]): Opts {
+/** Parse solvency args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): Opts {
   const opts: Opts = { all: false, json: false, minRatio: 100, watch: false, intervalSec: 60 };
   const adHoc: Partial<{ lockChain: string; escrow: string; token: string; mintChain: string; minted: string }> = {};
 
@@ -650,7 +652,14 @@ function parse(args: string[]): Opts {
         adHoc.minted = args[++i];
         break;
       default:
-        if (!a.startsWith("-") && !opts.id) opts.id = a;
+        // A mistyped flag used to be silently ignored, and a second positional
+        // vanished. Fail loudly instead.
+        if (!a.startsWith("-")) {
+          if (!opts.id) opts.id = a;
+          else throw new Error(`unexpected argument "${a}"\n${USAGE}`);
+        } else {
+          throw new Error(`unknown flag "${a}"\n${USAGE}`);
+        }
     }
   }
 
