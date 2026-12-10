@@ -291,29 +291,17 @@ export function classifyOracle(input: OracleInput): OracleVerdict {
 
   const base = { ageSec, stale, staleRound, nonPositive };
 
-  // L2 sequencer takes precedence — a fresh-looking price means nothing if the
-  // chain it priced was offline.
-  if (input.sequencer) {
-    const grace = input.sequencerGraceSec ?? DEFAULT_SEQUENCER_GRACE;
-    if (!input.sequencer.up) {
-      return {
-        ...base,
-        risk: "critical",
-        fail: true,
-        summary: "L2 sequencer is DOWN per the uptime feed — prices are frozen and must not be trusted.",
-      };
-    }
-    const upFor = Math.max(0, now - input.sequencer.since);
-    if (upFor < grace) {
-      return {
-        ...base,
-        risk: "elevated",
-        fail: false,
-        summary: `L2 sequencer came back up ${fmtAge(upFor)} ago — within the ${fmtAge(
-          grace,
-        )} grace window; prices may not be reliable yet.`,
-      };
-    }
+  // L2 sequencer down takes precedence — a fresh-looking price means nothing if
+  // the chain it priced was offline. The grace downgrade below deliberately
+  // runs AFTER the feed-health checks: a stale / zero / missing answer must
+  // still fail even while the sequencer is inside its grace window (H7).
+  if (input.sequencer && !input.sequencer.up) {
+    return {
+      ...base,
+      risk: "critical",
+      fail: true,
+      summary: "L2 sequencer is DOWN per the uptime feed — prices are frozen and must not be trusted.",
+    };
   }
 
   if (round.updatedAt <= 0) {
@@ -352,6 +340,24 @@ export function classifyOracle(input: OracleInput): OracleVerdict {
       fail: false,
       summary: `answeredInRound (${round.answeredInRound}) < roundId (${round.roundId}) — the answer was carried over from an earlier round; treat as potentially stale.`,
     };
+  }
+
+  // Sequencer grace: only an otherwise-healthy feed is downgraded to
+  // elevated here. Anything above already returned, so a stale / zero /
+  // missing answer can no longer be masked by a recent sequencer restart.
+  if (input.sequencer) {
+    const grace = input.sequencerGraceSec ?? DEFAULT_SEQUENCER_GRACE;
+    const upFor = Math.max(0, now - input.sequencer.since);
+    if (upFor < grace) {
+      return {
+        ...base,
+        risk: "elevated",
+        fail: false,
+        summary: `L2 sequencer came back up ${fmtAge(upFor)} ago — within the ${fmtAge(
+          grace,
+        )} grace window; prices may not be reliable yet.`,
+      };
+    }
   }
 
   return {
