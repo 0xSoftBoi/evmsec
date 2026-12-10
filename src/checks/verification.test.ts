@@ -222,6 +222,27 @@ test("verification: Sourcify down + Etherscan rate-limited (status 0) → unknow
   }
 });
 
+test("verification: Sourcify down + Etherscan says unverified → unknown, not unverified", async () => {
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) throw new Error("sourcify down");
+    if (url.includes("api.etherscan.io")) return etherscanBody({ status: "1", result: [{ SourceCode: "" }] });
+    return undefined;
+  });
+  try {
+    await withEnv("k", async () => {
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical" }));
+      // Mirror of the #56 Etherscan-unreachable rule: Sourcify never answered,
+      // so Etherscan's "unverified" cannot settle the verdict alone — Sourcify
+      // might hold the source. Previously this read "unverified" (CI-failing).
+      assert.equal(rep.severity, "ok");
+      assert.equal(rep.evidence.status, "unknown");
+      assert.equal(rep.evidence.etherscan, "unverified");
+    });
+  } finally {
+    restore();
+  }
+});
+
 test("verification: Sourcify down + Etherscan verified → ok, provider etherscan", async () => {
   const restore = stubFetch((url) => {
     if (url.includes("sourcify.dev")) throw new Error("sourcify down");

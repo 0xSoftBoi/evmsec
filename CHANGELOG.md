@@ -589,6 +589,15 @@ fail: false` while the sequencer was inside its grace window — and
   grace → healthy); sequencer-down still fails regardless of grace.
   Pinned by three new tests (grace + stale, grace + zero answer,
   grace + no-data), all failing on the old code.
+- **Verification no longer fails CI when Sourcify is unreachable and only
+  Etherscan says "unverified"**: the mirror image of the #56 fix. #56 taught
+  the classifier that an Etherscan failure leaves a Sourcify no-match
+  unsettled, but the reverse was still a CI failure — Sourcify down plus an
+  Etherscan "unverified" read `unverified` even though Sourcify was never
+  reached and might hold the source. It now reads `unknown` (no fail), per
+  the rule #56 itself states: a verdict only fails when every provider that
+  was consulted answered. Deliberate behaviour change, pinned by unit tests
+  (`src/verification-core.test.ts`, `src/checks/verification.test.ts`).
 - **Verification fallback no longer fails CI on provider failures**: an
   Etherscan error (`status: "0"` — invalid key, rate limit, unsupported
   chain) used to be misread as "unverified" (CI-failing); it now reads
