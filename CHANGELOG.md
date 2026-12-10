@@ -577,6 +577,18 @@ breached, errored, total, routes[] }`) that any monitor or dashboard can consume
 
 ### Fixed
 
+- **Sequencer grace window no longer masks a broken feed (H7)**: in
+  `classifyOracle` the sequencer-grace early return ran before the
+  no-data / non-positive / stale checks, so a stale feed (5h past a 1h
+  heartbeat), a zero answer, or `updatedAt == 0` all read `elevated,
+fail: false` while the sequencer was inside its grace window — and
+  `oracle-hygiene` exited 0, with `--skip-source` leaving no second
+  check to rescue the fail. The grace downgrade now applies only to an
+  otherwise-healthy feed, matching the documented precedence
+  (sequencer-down → no-data → non-positive → stale → stale-round →
+  grace → healthy); sequencer-down still fails regardless of grace.
+  Pinned by three new tests (grace + stale, grace + zero answer,
+  grace + no-data), all failing on the old code.
 - **Verification fallback no longer fails CI on provider failures**: an
   Etherscan error (`status: "0"` — invalid key, rate limit, unsupported
   chain) used to be misread as "unverified" (CI-failing); it now reads

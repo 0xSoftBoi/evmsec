@@ -79,6 +79,48 @@ test("classifyOracle: sequencer just restarted within grace → elevated, no fai
   assert.equal(v.fail, false);
 });
 
+// H7: the sequencer grace window must not mask a broken feed. A stale, zero,
+// or missing answer fails even while the sequencer is inside grace.
+test("classifyOracle: grace + stale feed → critical, fails CI (grace must not mask staleness)", () => {
+  const v = classifyOracle({
+    round: { answer: 200000000000n, updatedAt: NOW - 5 * HEARTBEAT },
+    now: NOW,
+    heartbeatSec: HEARTBEAT,
+    sequencer: { up: true, since: NOW - 120 },
+    sequencerGraceSec: 3600,
+  });
+  assert.equal(v.stale, true);
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+  assert.ok(v.summary.includes("heartbeat"));
+});
+
+test("classifyOracle: grace + zero answer → critical, fails CI (grace must not mask non-positive)", () => {
+  const v = classifyOracle({
+    round: { answer: 0n, updatedAt: NOW - 10 },
+    now: NOW,
+    heartbeatSec: HEARTBEAT,
+    sequencer: { up: true, since: NOW - 120 },
+    sequencerGraceSec: 3600,
+  });
+  assert.equal(v.nonPositive, true);
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+});
+
+test("classifyOracle: grace + updatedAt == 0 → critical, fails CI (grace must not mask no-data)", () => {
+  const v = classifyOracle({
+    round: { answer: 100n, updatedAt: 0 },
+    now: NOW,
+    heartbeatSec: HEARTBEAT,
+    sequencer: { up: true, since: NOW - 120 },
+    sequencerGraceSec: 3600,
+  });
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
+  assert.ok(v.summary.includes("incomplete") || v.summary.includes("updatedAt"));
+});
+
 test("classifyOracle: sequencer up well past grace → falls through to freshness (info)", () => {
   const v = classifyOracle({
     round: { answer: 200000000000n, updatedAt: NOW - 10 },
