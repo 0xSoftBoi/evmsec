@@ -598,6 +598,31 @@ fail: false` while the sequencer was inside its grace window — and
   the rule #56 itself states: a verdict only fails when every provider that
   was consulted answered. Deliberate behaviour change, pinned by unit tests
   (`src/verification-core.test.ts`, `src/checks/verification.test.ts`).
+- **Oracle deviation no longer floors past the threshold, and 0 oracles is
+  no longer labelled single-source**: `deviationPct`'s bigint division
+  floored to 0.01pp, so a true deviation just over the max (2.0049% vs a 2%
+  max) reported 2.00% and passed. The over-threshold verdict is now an exact
+  integer comparison (`deviationOverThreshold`, threshold scaled to
+  micro-percent), so threshold+epsilon fails CI; the 2dp display value now
+  rounds to nearest instead of flooring, and the over-threshold finding no
+  longer restates the rounded number as if it were the deviation. Also in
+  `classifyOracleSource`: a count of 0 no longer sets `singleSource` — 0
+  oracles means nothing feeds the price at all, not a single source (the
+  verdict was already critical; only the label changes).
+- **Etherscan API key is now URL-encoded in the request URL**: the key was
+  interpolated raw into `&apikey=${key}`, so a key containing `&`, `=`, or
+  `+` would split the query string and corrupt the request. It now goes
+  through `encodeURIComponent`.
+- **Unknown CLI flags now fail loudly instead of being silently ignored**:
+  `parse()` in the shared check runner (`src/checks/run.ts`, covering
+  `audit` and every `runChecks` command), `oracle-hygiene`, `audit-bridge`,
+  `deps`, `message-proof`, `pq-readiness`, `settlement`, and `solvency`
+  used to drop mistyped flags (`--jsoon`) without a word — and in several
+  parsers an unknown flag in first position was even swallowed as the
+  positional address. All of them now throw `unknown flag "…"` (plus
+  `unexpected argument "…"` for extra positionals), matching the already
+  strict `serve`, `mint-tripwire`, and `authority` parsers. Each parser is
+  now exported and covered by tests.
 - **Verification fallback no longer fails CI on provider failures**: an
   Etherscan error (`status: "0"` — invalid key, rate limit, unsupported
   chain) used to be misread as "unverified" (CI-failing); it now reads

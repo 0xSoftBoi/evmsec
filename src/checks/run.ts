@@ -199,7 +199,16 @@ export function parse(args: string[], usage: string): Parsed {
       const next = args[++i] as Severity;
       if (!SEVERITIES.includes(next)) throw new Error(`--fail-on must be one of: ${SEVERITIES.join(", ")}`);
       failOn = next;
-    } else if (!a.startsWith("-") && !address) address = a;
+    } else if (a.startsWith("-")) {
+      // A mistyped flag used to be silently ignored — e.g. `--jsoon` ran the
+      // check without JSON output, and a stray `--foo` vanished entirely.
+      // Fail loudly instead.
+      throw new Error(`unknown flag "${a}"\n${usage}`);
+    } else if (!address) {
+      address = a;
+    } else {
+      throw new Error(`unexpected argument "${a}"\n${usage}`);
+    }
   }
 
   if (!address) throw new Error(usage);

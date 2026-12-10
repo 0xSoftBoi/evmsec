@@ -18,14 +18,15 @@ const SCAN_CHUNK = Number(process.env.EVMSEC_SCAN_CHUNK) || 10_000;
  * really delivered that token/amount to the intended recipient, before the
  * deadline, and final.
  */
+const USAGE =
+  "usage: evmsec settlement [diagnose] --source-chain <c> --intent-tx <openTx> [--fill-tx <fillTx>] " +
+  "[--protocol erc7683|across|cow] [--dest-chain <c>] [--scan-blocks 50000] [--finality-depth 12] [--json]\n" +
+  "(omit --fill-tx to auto-discover it; `settlement diagnose ...` classifies why an intent didn't settle)";
+
 export async function settlement(args: string[]): Promise<void> {
   const o = parse(args);
   if (!o.sourceChain || !o.intentTx) {
-    throw new Error(
-      "usage: evmsec settlement [diagnose] --source-chain <c> --intent-tx <openTx> [--fill-tx <fillTx>] " +
-        "[--protocol erc7683|across|cow] [--dest-chain <c>] [--scan-blocks 50000] [--finality-depth 12] [--json]\n" +
-        "(omit --fill-tx to auto-discover it; `settlement diagnose ...` classifies why an intent didn't settle)",
-    );
+    throw new Error(USAGE);
   }
 
   const proto = getProtocol(o.protocol ?? DEFAULT_PROTOCOL);
@@ -353,7 +354,8 @@ interface Opts {
   json: boolean;
 }
 
-function parse(args: string[]): Opts {
+/** Parse settlement args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): Opts {
   const o: Opts = { finalityDepth: 12, scanBlocks: 50_000, diagnose: false, json: false };
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -385,6 +387,10 @@ function parse(args: string[]): Opts {
       case "--json":
         o.json = true;
         break;
+      default:
+        // The switch used to have no default: any unknown flag (or stray
+        // positional) was silently ignored. Fail loudly instead.
+        throw new Error(`${args[i].startsWith("-") ? "unknown flag" : "unexpected argument"} "${args[i]}"\n${USAGE}`);
     }
   }
   return o;

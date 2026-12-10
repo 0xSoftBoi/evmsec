@@ -24,3 +24,28 @@ test("parse: no flag → no key", () => {
   const p = parse([ADDR], USAGE);
   assert.equal(p.etherscanApiKey, undefined);
 });
+
+test("parse: known flags parse", () => {
+  const p = parse([ADDR, "--chain", "base", "--json"], USAGE);
+  assert.equal(p.address, ADDR);
+  assert.equal(p.chainKey, "base");
+  assert.equal(p.json, true);
+  assert.equal(p.sarif, false);
+  assert.equal(p.failOn, "critical");
+});
+
+test("parse: unknown flag throws instead of being silently ignored", () => {
+  assert.throws(() => parse([ADDR, "--jsoon"], USAGE), /unknown flag "--jsoon"/);
+  assert.throws(() => parse([ADDR, "--bogus"], USAGE), /unknown flag "--bogus"/);
+});
+
+test("parse: second positional throws instead of being silently ignored", () => {
+  assert.throws(
+    () => parse([ADDR, "0x2222222222222222222222222222222222222222"], USAGE),
+    /unexpected argument "0x2222222222222222222222222222222222222222"/,
+  );
+});
+
+test("parse: missing address throws the usage", () => {
+  assert.throws(() => parse(["--json"], USAGE), /usage: evmsec verification-status/);
+});

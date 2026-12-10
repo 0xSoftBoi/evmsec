@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AbiCoder, JsonRpcProvider, Network, id } from "ethers";
-import { classifyOracle, classifyOracleSource, deviationPct } from "./oracle-core.js";
+import { classifyOracle, classifyOracleSource, deviationOverThreshold, deviationPct } from "./oracle-core.js";
 import { resolveOracleCount } from "./commands/oracle-hygiene.js";
 
 const NOW = 1_700_000_000;
@@ -164,10 +164,14 @@ test("classifyOracleSource: 1 oracle → critical, fails CI, single-source", () 
   assert.ok(v.summary.includes("1 oracle"));
 });
 
-test("classifyOracleSource: 0 oracles → critical, fails CI", () => {
+test("classifyOracleSource: 0 oracles → critical, fails CI, but not single-source", () => {
   const v = classifyOracleSource({ oracleCount: 0, primary: PRIMARY });
   assert.equal(v.risk, "critical");
   assert.equal(v.fail, true);
+  // Labelling only: 0 oracles means nothing feeds the price at all — it is
+  // not a single source, and the verdict was already critical.
+  assert.equal(v.singleSource, false);
+  assert.equal(v.belowFloor, true);
 });
 
 test("classifyOracleSource: unreadable count → elevated unknown, never clean, no fail", () => {
@@ -195,6 +199,31 @@ test("deviationPct: normalizes across decimals", () => {
   assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 201000000000n, decimals: 8 }), 0.5);
   assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 0n, decimals: 8 }), null);
   assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 201000000000n }), null);
+});
+
+test("deviationPct: rounds to nearest 0.01pp (does not floor)", () => {
+  // True deviation 0.505% → 0.51, not 0.50.
+  assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 201010000000n, decimals: 8 }), 0.51);
+  // True deviation 2.0049% → 2.00 at 2dp (the display value, not the verdict).
+  assert.equal(deviationPct({ answer: 200000000000n, decimals: 8 }, { answer: 204009800000n, decimals: 8 }), 2);
+});
+
+test("deviationOverThreshold: exact integer comparison, no 2dp truncation", () => {
+  const primary = { answer: 200000000000n, decimals: 8 };
+  assert.equal(
+    deviationOverThreshold(primary, { answer: 204009800000n, decimals: 8 }, 2),
+    true, // 2.0049% > 2%
+  );
+  assert.equal(
+    deviationOverThreshold(primary, { answer: 204000000000n, decimals: 8 }, 2),
+    false, // exactly 2% is not over
+  );
+  assert.equal(
+    deviationOverThreshold(primary, { answer: 201000000000n, decimals: 8 }, 2),
+    false, // 0.5% < 2%
+  );
+  assert.equal(deviationOverThreshold(primary, { answer: 0n, decimals: 8 }, 2), null);
+  assert.equal(deviationOverThreshold(primary, { answer: 201000000000n }, 2), null);
 });
 
 test("classifyOracleSource: deviation under threshold → info", () => {
@@ -231,6 +260,23 @@ test("classifyOracleSource: deviation exactly at threshold is not over", () => {
   assert.equal(v.deviationPct, 2);
   assert.equal(v.deviationOver, false);
   assert.equal(v.fail, false);
+});
+
+test("classifyOracleSource: deviation just over threshold (2.0049% vs 2% max) → over, fails CI", () => {
+  // The old bigint division floored the true 2.0049% deviation to a 2.00%
+  // reading and compared the reading, so this passed. The verdict is now an
+  // exact integer comparison: 2.0049% is past a 2% max even though the 2dp
+  // display still reads 2.
+  const v = classifyOracleSource({
+    oracleCount: 21,
+    primary: PRIMARY,
+    compare: { answer: 204009800000n, decimals: 8, updatedAt: NOW - 60, now: NOW, heartbeatSec: HEARTBEAT },
+    maxDeviationPct: 2,
+  });
+  assert.equal(v.deviationPct, 2);
+  assert.equal(v.deviationOver, true);
+  assert.equal(v.risk, "critical");
+  assert.equal(v.fail, true);
 });
 
 test("classifyOracleSource: stale compare feed → deviation unknown, elevated", () => {

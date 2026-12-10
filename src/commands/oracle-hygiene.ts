@@ -90,6 +90,9 @@ export async function resolveOracleCount(
 
 const RISK_ORDER: Record<string, number> = { info: 0, elevated: 1, critical: 2 };
 
+const USAGE =
+  "usage: evmsec oracle-hygiene <feed> [--chain ethereum] [--heartbeat <sec>] [--sequencer <addr>] [--grace <sec>] [--compare <feed>] [--max-deviation-pct <n>] [--min-oracles <n>] [--aggregator <addr>] [--skip-source] [--json]";
+
 export async function oracleHygiene(args: string[]): Promise<void> {
   const {
     address,
@@ -104,10 +107,7 @@ export async function oracleHygiene(args: string[]): Promise<void> {
     skipSource,
     json,
   } = parse(args);
-  if (!address)
-    throw new Error(
-      "usage: evmsec oracle-hygiene <feed> [--chain ethereum] [--heartbeat <sec>] [--sequencer <addr>] [--grace <sec>] [--compare <feed>] [--max-deviation-pct <n>] [--min-oracles <n>] [--aggregator <addr>] [--skip-source] [--json]",
-    );
+  if (!address) throw new Error(USAGE);
 
   const c = chain(chainKey);
   const provider = getProvider(c);
@@ -291,7 +291,8 @@ function print(
   console.log(`\n  Freshness/liveness only — this can't attest the price is correct.\n`);
 }
 
-function parse(args: string[]): {
+/** Parse oracle-hygiene args. Exported for tests. Throws on unknown flags. */
+export function parse(args: string[]): {
   address?: string;
   chainKey: string;
   heartbeatSec: number;
@@ -352,7 +353,15 @@ function parse(args: string[]): {
     } else if (args[i] === "--skip-source") {
       skipSource = true;
     } else if (args[i] === "--json") json = true;
-    else if (!address) address = args[i];
+    else if (args[i].startsWith("-")) {
+      // A mistyped flag used to be silently ignored (or, with no address yet,
+      // swallowed as the feed address). Fail loudly instead.
+      throw new Error(`unknown flag "${args[i]}"\n${USAGE}`);
+    } else if (!address) {
+      address = args[i];
+    } else {
+      throw new Error(`unexpected argument "${args[i]}"\n${USAGE}`);
+    }
   }
   return {
     address,

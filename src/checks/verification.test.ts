@@ -372,6 +372,30 @@ test("verification: malformed Etherscan body (status 1, string result) → unrea
   }
 });
 
+test("verification: Etherscan API key is URL-encoded in the request URL", async () => {
+  let seenUrl = "";
+  const restore = stubFetch((url) => {
+    if (url.includes("sourcify.dev")) return sourcify404(url);
+    if (url.includes("api.etherscan.io")) {
+      seenUrl = url;
+      return etherscanBody({ status: "1", result: [{ SourceCode: "contract C {}" }] });
+    }
+    return undefined;
+  });
+  try {
+    await withEnv(undefined, async () => {
+      // A key containing & = + would otherwise split the query string and
+      // corrupt the request (or leak key material into a bogus parameter).
+      const rep = await verificationCheck.assess(ctx({ failOn: "critical", etherscanApiKey: "k&y=1+2" }));
+      assert.equal(rep.severity, "ok");
+      assert.ok(seenUrl.includes("apikey=k%26y%3D1%2B2"));
+      assert.ok(!seenUrl.includes("apikey=k&y"));
+    });
+  } finally {
+    restore();
+  }
+});
+
 test("verification: Etherscan query uses the target chain's chainid", async () => {
   let seenUrl = "";
   const restore = stubFetch((url) => {
