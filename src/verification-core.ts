@@ -45,8 +45,10 @@ export interface VerificationVerdict {
  * otherwise Etherscan can still rescue a contract Sourcify doesn't know. A route
  * only fails when a reachable provider says "not verified" and every provider
  * that was consulted answered — a consulted provider that failed to answer
- * leaves the fallback incomplete, so "unverified" would be a guess, not a
- * verdict, and the result is `unknown` instead.
+ * leaves the verdict incomplete, so "unverified" would be a guess, not a
+ * verdict, and the result is `unknown` instead. That cuts both ways: an
+ * Etherscan failure leaves a Sourcify no-match unsettled, and a Sourcify
+ * failure leaves an Etherscan "unverified" unsettled.
  */
 export function classifyVerification(input: VerificationInput): VerificationVerdict {
   // Sourcify positive match wins outright — it's the most precise signal.
@@ -98,9 +100,27 @@ export function classifyVerification(input: VerificationInput): VerificationVerd
     };
   }
 
+  // Mirror of the Etherscan-unreachable branch above: Sourcify was consulted
+  // but never answered, so an Etherscan "unverified" cannot settle the
+  // verdict on its own — Sourcify might hold the source. Same rule, other
+  // direction: a verdict only fails when every provider that was consulted
+  // answered.
+  if (!input.reachable && input.etherscan === "unverified") {
+    return {
+      status: "unknown",
+      risk: "info",
+      fail: false,
+      provider: "none",
+      summary:
+        "Sourcify could not be reached, so its answer is unknown — Etherscan says unverified, but Sourcify might hold the source, so this is not a verdict. Retry or check the explorer directly.",
+    };
+  }
+
   // Nobody says verified. Fail if any provider we reached says "not verified".
   // (Etherscan `undefined` here means it was never consulted — no key — so a
-  // reachable Sourcify no-match settles the verdict on its own.)
+  // reachable Sourcify no-match settles the verdict on its own. Reaching here
+  // with Etherscan "unverified" implies Sourcify answered: the
+  // Sourcify-unreachable case is handled above.)
   const sourcifySaysNo = input.reachable; // reachable + no match ⇒ Sourcify has none
   const etherscanSaysNo = input.etherscan === "unverified";
   if (sourcifySaysNo || etherscanSaysNo) {

@@ -56,10 +56,14 @@ test("classifyVerification: Sourcify down but Etherscan rescues → verified, no
   assert.equal(v.fail, false);
 });
 
-test("classifyVerification: Sourcify down, Etherscan says unverified → unverified, fails CI", () => {
+test("classifyVerification: Sourcify down, Etherscan says unverified → unknown, no fail", () => {
+  // Deliberate behaviour change (mirror of the Etherscan-unreachable rule from
+  // #56): Sourcify never answered, so its verdict is unknown — Etherscan's
+  // "unverified" cannot settle it alone, since Sourcify might hold the source.
+  // Previously this read "unverified" and failed CI.
   const v = classifyVerification({ match: null, reachable: false, etherscan: "unverified" });
-  assert.equal(v.status, "unverified");
-  assert.equal(v.fail, true);
+  assert.equal(v.status, "unknown");
+  assert.equal(v.fail, false);
 });
 
 test("classifyVerification: both providers unreachable → unknown, no fail", () => {
