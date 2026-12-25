@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-25T12:44:12.663Z",
+  "generatedAt": "2026-12-25T22:14:45.475Z",
   "overall": "backed",
   "backed": 11,
   "breached": 0,
   "errored": 0,
   "total": 11,
-  "totalLockedUsd": 2139983177,
+  "totalLockedUsd": 2138953832,
   "routes": [
     {
       "id": "polygon-pos-usdc",
@@ -13,11 +13,11 @@
       "asset": "USDC.e",
       "lockChain": "Ethereum",
       "mintChain": "Polygon PoS",
-      "locked": "936243116.688625",
-      "minted": "936146456.142447",
-      "ratioPct": 100.0103,
+      "locked": "937858305.961986",
+      "minted": "937637979.43321",
+      "ratioPct": 100.0234,
       "verdict": "BACKED",
-      "lockedUsd": 936079143,
+      "lockedUsd": 937694049,
       "pricedVia": "USDC/USD"
     },
     {
@@ -26,11 +26,11 @@
       "asset": "DAI",
       "lockChain": "Ethereum",
       "mintChain": "Polygon PoS",
-      "locked": "453273245.522118341645515251",
-      "minted": "453214315.52378179250351724",
-      "ratioPct": 100.013,
+      "locked": "453433253.574435241432493456",
+      "minted": "453424325.576098692290495445",
+      "ratioPct": 100.0019,
       "verdict": "BACKED",
-      "lockedUsd": 453096360,
+      "lockedUsd": 453333417,
       "pricedVia": "DAI/USD"
     },
     {
@@ -43,7 +43,7 @@
       "minted": "1919.65830676",
       "ratioPct": 100.0036,
       "verdict": "BACKED",
-      "lockedUsd": 96557345,
+      "lockedUsd": 96365896,
       "pricedVia": "BTC/USD"
     },
     {
@@ -56,7 +56,7 @@
       "minted": "10953406.252590427099468796",
       "ratioPct": 100.0055,
       "verdict": "BACKED",
-      "lockedUsd": 10949741,
+      "lockedUsd": 10951604,
       "pricedVia": "DAI/USD"
     },
     {
@@ -65,11 +65,11 @@
       "asset": "WBTC",
       "lockChain": "Ethereum",
       "mintChain": "Arbitrum One",
-      "locked": "8140.14200524",
+      "locked": "8132.44416934",
       "minted": "8126.44522483",
-      "ratioPct": 100.1685,
+      "ratioPct": 100.0738,
       "verdict": "BACKED",
-      "lockedUsd": 409428127,
+      "lockedUsd": 408229922,
       "pricedVia": "BTC/USD"
     },
     {
@@ -82,7 +82,7 @@
       "minted": "1809771.657537353025008701",
       "ratioPct": 100.374,
       "verdict": "BACKED",
-      "lockedUsd": 14572458,
+      "lockedUsd": 14455327,
       "pricedVia": "LINK/USD"
     },
     {
@@ -95,7 +95,7 @@
       "minted": "460.27645324",
       "ratioPct": 101.0791,
       "verdict": "BACKED",
-      "lockedUsd": 23400552,
+      "lockedUsd": 23354155,
       "pricedVia": "BTC/USD"
     },
     {
@@ -105,10 +105,10 @@
       "lockChain": "Ethereum",
       "mintChain": "Base",
       "locked": "1379217.085757180296904276",
-      "minted": "1268058.103644635598947244",
-      "ratioPct": 108.766,
+      "minted": "1258048.883644635598947244",
+      "ratioPct": 109.6314,
       "verdict": "BACKED",
-      "lockedUsd": 1378679,
+      "lockedUsd": 1378913,
       "pricedVia": "DAI/USD"
     },
     {
@@ -121,7 +121,7 @@
       "minted": "100895.441150487250178105",
       "ratioPct": 100.4895,
       "verdict": "BACKED",
-      "lockedUsd": 186849738,
+      "lockedUsd": 185519516,
       "pricedVia": "cbETH/ETH × ETH/USD"
     },
     {
@@ -143,11 +143,11 @@
       "asset": "USDC.e",
       "lockChain": "Ethereum",
       "mintChain": "Scroll",
-      "locked": "2816099.221851",
+      "locked": "2816096.24414",
       "minted": "2784419.276361",
-      "ratioPct": 101.1377,
+      "ratioPct": 101.1376,
       "verdict": "BACKED",
-      "lockedUsd": 2815606,
+      "lockedUsd": 2815603,
       "pricedVia": "USDC/USD"
     }
   ]
